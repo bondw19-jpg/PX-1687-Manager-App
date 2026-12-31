@@ -15,6 +15,14 @@
  */
 
 import { toast } from './uiDialog';
+import {
+  getCallInPoints,
+  getEffectivePoints,
+  getRawWindowPoints,
+  getWindowCallIns,
+  getCleanStreak,
+} from './attendancePoints.js';
+import { parseLocalDate } from './localDate.js';
 
 const STORE_NAME  = 'PANDA EXPRESS #1687';
 const BRAND_COLOR = '#C8102E';  // PX red
@@ -380,22 +388,9 @@ export function disciplineLabel(pts) {
 export function printAssociateAttendanceReport(associate, allCallIns) {
   // ── helpers ────────────────────────────────────────────────────────────────
   const today   = new Date();
-  const cutoff  = new Date(today); cutoff.setDate(cutoff.getDate() - 180);
-
-  function safeDate(str) {
-    try { const d = new Date(str); return isNaN(d) ? null : d; } catch { return null; }
-  }
 
   function getPoints(c) {
-    if (c.points !== undefined) return Number(c.points);
-    const SUBTYPE_PTS = {
-      tardy_minor: 0.5, tardy_moderate: 1, tardy_severe: 1.5,
-      early_partial: 1, early_walkout: 2,
-      absence_excused: 1, absence_unexcused: 2, absence_noshow: 3,
-    };
-    if (c.subtypeId && SUBTYPE_PTS[c.subtypeId] !== undefined) return SUBTYPE_PTS[c.subtypeId];
-    const LEGACY = { 'No-Show': 3, 'Unexcused': 2, 'Late/Tardy': 1, 'Excused': 0 };
-    return LEGACY[c.type] ?? 0;
+    return getCallInPoints(c);
   }
 
   function getCategoryLabel(c) {
@@ -434,33 +429,19 @@ export function printAssociateAttendanceReport(associate, allCallIns) {
   // ── filter & compute ──────────────────────────────────────────────────────
   const incidents = allCallIns
     .filter(c => c.associateId === associate.id)
-    .sort((a, b) => new Date(b.date) - new Date(a.date));
+    .sort((a, b) => {
+      const da = parseLocalDate(a.date);
+      const db = parseLocalDate(b.date);
+      return (db?.getTime() || 0) - (da?.getTime() || 0);
+    });
 
-  const recent90 = incidents.filter(c => {
-    const d = safeDate(c.date);
-    return d && d >= cutoff;
-  });
-
-  const rawPts = recent90.reduce((s, c) => s + getPoints(c), 0);
-
-  // Clean-streak recovery
-  let recovery = 0, cleanDays = 0, streakLabel = '';
-  if (recent90.length > 0) {
-    const lastDate = recent90
-      .map(c => safeDate(c.date))
-      .filter(Boolean)
-      .reduce((latest, d) => (d > latest ? d : latest), new Date(0));
-    cleanDays = Math.floor((today - lastDate) / 86400000);
-    if (cleanDays >= 120)     { recovery = 1.0; streakLabel = `${cleanDays}-day clean streak → −1.0 pt recovery applied ✅`; }
-    else if (cleanDays >= 60) { recovery = 0.5; streakLabel = `${cleanDays}-day clean streak → −0.5 pt recovery applied ✅`; }
-    else {
-      const next = cleanDays < 60 ? 60 - cleanDays : 120 - cleanDays;
-      streakLabel = `${cleanDays}-day clean streak · ${next} more day${next !== 1 ? 's' : ''} until next recovery bonus`;
-    }
-  } else {
-    cleanDays = 180; streakLabel = '180+ days incident-free ✅';
-  }
-  const effectivePts = Math.max(0, Math.round((rawPts - recovery) * 10) / 10);
+  const recent90 = getWindowCallIns(allCallIns, associate.id);
+  const rawPts = getRawWindowPoints(allCallIns, associate.id);
+  const streak = getCleanStreak(allCallIns, associate.id);
+  const recovery = streak.recovery;
+  const cleanDays = streak.days;
+  const streakLabel = streak.label;
+  const effectivePts = getEffectivePoints(allCallIns, associate.id);
   const dc = disciplineColorCss(effectivePts);
 
   // ── build HTML ─────────────────────────────────────────────────────────────
@@ -486,10 +467,8 @@ export function printAssociateAttendanceReport(associate, allCallIns) {
         </tr>`;
       }).join('');
 
-  const allRows = incidents.filter(c => {
-    const d = safeDate(c.date);
-    return d && d < cutoff;
-  });
+  const recentIds = new Set(recent90.map(c => c.id));
+  const allRows = incidents.filter(c => !recentIds.has(c.id));
   const expiredSection = allRows.length > 0 ? `
     <h2 class="section-title" style="color:#999;border-color:#ddd">Expired Records (older than 6 months — 0 pts)</h2>
     <table>

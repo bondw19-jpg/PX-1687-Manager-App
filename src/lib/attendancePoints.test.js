@@ -1,0 +1,133 @@
+import { describe, it, expect } from 'vitest';
+import {
+  getCallInPoints,
+  getEffectivePoints,
+  getRawWindowPoints,
+  getRecoveryForCleanDays,
+  getDisciplineLevel,
+  getWorkFileKey,
+  findWorkFileRowsForDeletedCallIn,
+  isAttendanceAlertEligible,
+} from './attendancePoints.js';
+import { formatLocalDate, parseLocalDate } from './localDate.js';
+
+function daysAgo(n, asOf = '2026-12-31') {
+  const d = parseLocalDate(asOf);
+  d.setDate(d.getDate() - n);
+  return formatLocalDate(d);
+}
+
+function incident(associateId, date, points = 2) {
+  return { id: `c_${date}_${points}`, associateId, date, points, categoryId: 'absence', subtypeId: 'absence_unexcused' };
+}
+
+describe('stored points always win', () => {
+  it('uses the stored points field even when the legacy type says Excused = 0', () => {
+    expect(getCallInPoints({ type: 'Excused', points: 1, subtypeId: 'absence_excused' })).toBe(1);
+    expect(getCallInPoints({ type: 'Excused', points: 0 })).toBe(0);
+  });
+
+  it('falls back to subtype, then legacy type, only when points is missing', () => {
+    expect(getCallInPoints({ subtypeId: 'absence_excused', type: 'Excused' })).toBe(1);
+    expect(getCallInPoints({ type: 'Excused' })).toBe(0);
+    expect(getCallInPoints({ type: 'No-Show' })).toBe(3);
+  });
+});
+
+describe('60/120 recovery', () => {
+  const asOf = '2026-12-31';
+  const assoc = 'a1';
+
+  it('applies no recovery at 59 clean days', () => {
+    const callIns = [incident(assoc, daysAgo(59, asOf), 2)];
+    expect(getRecoveryForCleanDays(59)).toBe(0);
+    expect(getEffectivePoints(callIns, assoc, asOf)).toBe(2);
+  });
+
+  it('applies −0.5 at 60 clean days', () => {
+    const callIns = [incident(assoc, daysAgo(60, asOf), 2)];
+    expect(getRecoveryForCleanDays(60)).toBe(0.5);
+    expect(getEffectivePoints(callIns, assoc, asOf)).toBe(1.5);
+  });
+
+  it('still applies −0.5 at 119 clean days', () => {
+    const callIns = [incident(assoc, daysAgo(119, asOf), 2)];
+    expect(getRecoveryForCleanDays(119)).toBe(0.5);
+    expect(getEffectivePoints(callIns, assoc, asOf)).toBe(1.5);
+  });
+
+  it('applies −1.0 at 120 clean days', () => {
+    const callIns = [incident(assoc, daysAgo(120, asOf), 2)];
+    expect(getRecoveryForCleanDays(120)).toBe(1);
+    expect(getEffectivePoints(callIns, assoc, asOf)).toBe(1);
+  });
+
+  it('floors effective points at 0', () => {
+    const callIns = [incident(assoc, daysAgo(120, asOf), 0.5)];
+    expect(getRawWindowPoints(callIns, assoc, asOf)).toBe(0.5);
+    expect(getEffectivePoints(callIns, assoc, asOf)).toBe(0);
+  });
+
+  it('drops incidents older than 180 local days', () => {
+    const callIns = [incident(assoc, daysAgo(181, asOf), 3)];
+    expect(getEffectivePoints(callIns, assoc, asOf)).toBe(0);
+  });
+});
+
+describe('standing levels', () => {
+  it('keeps the 2/4/6/8 thresholds', () => {
+    expect(getDisciplineLevel(1.9).label).toBe('Good Standing');
+    expect(getDisciplineLevel(2).label).toBe('Coaching');
+    expect(getDisciplineLevel(4).label).toBe('First Written Warning');
+    expect(getDisciplineLevel(6).label).toBe('Final Written Warning');
+    expect(getDisciplineLevel(8).label).toBe('Termination Eligible');
+  });
+});
+
+describe('work file keys', () => {
+  it('uses A only for no-call / no-show', () => {
+    expect(getWorkFileKey({ subtypeId: 'absence_noshow', categoryId: 'absence' })).toBe('A');
+    expect(getWorkFileKey({ subtypeId: 'absence_unexcused', categoryId: 'absence' })).toBe('A');
+  });
+
+  it('does not code a called-in absence as A', () => {
+    expect(getWorkFileKey({ subtypeId: 'absence_excused', categoryId: 'absence' })).toBe('E');
+  });
+});
+
+describe('delete call-in work file matching', () => {
+  it('removes a row linked by callInId', () => {
+    const rows = [
+      { id: 1, date: '2026-12-01', callInId: 'callin_1', details: 'Auto [PX Policy]: x' },
+      { id: 2, date: '2026-12-01', details: 'Manual note' },
+    ];
+    const found = findWorkFileRowsForDeletedCallIn(rows, { id: 'callin_1', date: '2026-12-01' });
+    expect(found.map(r => r.id)).toEqual([1]);
+  });
+
+  it('matches one old auto row on date when there is no link', () => {
+    const rows = [
+      { id: 1, date: '2026-12-01', details: 'Auto [PX Policy]: absence' },
+      { id: 2, date: '2026-12-02', details: 'Auto [PX Policy]: other' },
+    ];
+    const found = findWorkFileRowsForDeletedCallIn(rows, { id: 'callin_old', date: '2026-12-01' });
+    expect(found.map(r => r.id)).toEqual([1]);
+  });
+
+  it('leaves old rows alone when more than one auto row shares the date', () => {
+    const rows = [
+      { id: 1, date: '2026-12-01', details: 'Auto [PX Policy]: first' },
+      { id: 2, date: '2026-12-01', details: 'Auto [PX Policy]: second' },
+    ];
+    const found = findWorkFileRowsForDeletedCallIn(rows, { id: 'callin_old', date: '2026-12-01' });
+    expect(found).toEqual([]);
+  });
+});
+
+describe('alert eligibility', () => {
+  it('excludes inactive and terminated associates', () => {
+    expect(isAttendanceAlertEligible({ status: 'active', cleanStatus: 'clean' })).toBe(true);
+    expect(isAttendanceAlertEligible({ status: 'inactive', cleanStatus: 'clean' })).toBe(false);
+    expect(isAttendanceAlertEligible({ status: 'active', cleanStatus: 'terminated' })).toBe(false);
+  });
+});

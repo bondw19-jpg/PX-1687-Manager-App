@@ -1,13 +1,22 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Users, PhoneMissed, Calendar, Pin, UserCheck, ChevronRight, Phone, Cloud, CloudOff, X, Clock, Tag, FileText, Lock, Shield, AlertTriangle } from 'lucide-react';
-import { format, subDays, isAfter } from 'date-fns';
+import { format } from 'date-fns';
 import Header from '../components/Header';
 import DesktopPageHeader from '../components/DesktopPageHeader';
 import { useAppStore } from '../store/appStore';
 import PreviewUpdateBanner from '../components/PreviewUpdateBanner';
 import ActivityFeed from '../components/ActivityFeed';
 import DailyMotivation from '../components/DailyMotivation';
+import {
+  getCallInPoints,
+  getEffectivePoints,
+  getDisciplineLevel,
+  isAtRiskStanding,
+  isCoachingStanding,
+  isAttendanceAlertEligible,
+} from '../lib/attendancePoints';
+import { todayLocalDate, currentLocalMonth } from '../lib/localDate';
 
 const PREVIEW_URL = 'https://4173-il9welzg75eglof37wb6r-ea026bf9.sandbox.novita.ai';
 
@@ -183,8 +192,8 @@ export default function Dashboard() {
   const [selectedEvent, setSelectedEvent] = useState(null);
 
   const todayDisplay = format(new Date(), 'EEEE, MMMM d');
-  const today = format(new Date(), 'yyyy-MM-dd');
-  const currentMonth = format(new Date(), 'yyyy-MM');
+  const today = todayLocalDate();
+  const currentMonth = currentLocalMonth();
   const firstName = user?.name?.split(' ')[0] || user?.email?.split('@')[0] || 'Manager';
 
   const activeAssociates = associates.filter(a => a.status === 'active').length;
@@ -202,9 +211,6 @@ export default function Dashboard() {
   ).slice(0, 5);
 
   // ── Attendance analytics ──────────────────────────────────────────────────
-  const POINTS_MAP = { 'No-Show': 3, 'Unexcused': 2, 'Late/Tardy': 1, 'Excused': 0 };
-  const cutoff90 = subDays(new Date(), 180);
-
   // Top 3 by incidents this month
   const topAbsent = (() => {
     const map = {};
@@ -212,18 +218,19 @@ export default function Dashboard() {
       if (!c.associateName) return;
       if (!map[c.associateName]) map[c.associateName] = { name: c.associateName, count: 0, pts: 0 };
       map[c.associateName].count++;
-      map[c.associateName].pts += (c.points ?? POINTS_MAP[c.type] ?? 0);
+      map[c.associateName].pts += getCallInPoints(c);
     });
     return Object.values(map).sort((a, b) => b.pts - a.pts).slice(0, 3);
   })();
 
-  // At-risk associates (5+ pts in 6 months)
-  const atRisk = associates.filter(a => {
-    const pts = callIns
-      .filter(c => c.associateId === a.id && isAfter(new Date(c.date || 0), cutoff90))
-      .reduce((s, c) => s + (c.points ?? POINTS_MAP[c.type] ?? 0), 0);
-    return pts >= 5;
-  });
+  // At-risk = First Written Warning (4+) using shared effective points.
+  // Coaching (2–3.9) stays visible as a lighter warning.
+  const atRisk = associates.filter(a =>
+    isAttendanceAlertEligible(a) && isAtRiskStanding(getEffectivePoints(callIns, a.id))
+  );
+  const coaching = associates.filter(a =>
+    isAttendanceAlertEligible(a) && isCoachingStanding(getEffectivePoints(callIns, a.id))
+  );
 
   return (
     <div className="min-h-screen bg-background">
@@ -357,7 +364,20 @@ export default function Dashboard() {
           {atRisk.length > 0 && (
             <div className="mx-4 mt-3 flex items-center gap-2 bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-xs text-red-700">
               <AlertTriangle size={13} className="flex-shrink-0" />
-              <span><strong>{atRisk.length} associate{atRisk.length > 1 ? 's' : ''}</strong> at critical attendance points (5+) — action required</span>
+              <span>
+                <strong>{atRisk.length} associate{atRisk.length > 1 ? 's' : ''}</strong>
+                {' '}at risk — {atRisk.map(a => `${a.name} (${getDisciplineLevel(getEffectivePoints(callIns, a.id)).label})`).join(', ')}
+              </span>
+              <button onClick={() => navigate('/callins')} className="ml-auto underline font-semibold">Review</button>
+            </div>
+          )}
+          {coaching.length > 0 && (
+            <div className="mx-4 mt-3 flex items-center gap-2 bg-blue-50 border border-blue-200 rounded-xl px-3 py-2 text-xs text-blue-700">
+              <AlertTriangle size={13} className="flex-shrink-0" />
+              <span>
+                <strong>{coaching.length} associate{coaching.length > 1 ? 's' : ''}</strong>
+                {' '}need coaching — {coaching.map(a => a.name).join(', ')}
+              </span>
               <button onClick={() => navigate('/callins')} className="ml-auto underline font-semibold">Review</button>
             </div>
           )}
@@ -407,8 +427,8 @@ export default function Dashboard() {
                         callIn.type === 'Late/Tardy' ? 'bg-orange-100 text-orange-700' :
                         'bg-yellow-100 text-yellow-700'
                       }`}>{callIn.type}</span>
-                      {(callIn.points ?? POINTS_MAP[callIn.type] ?? 0) > 0 && (
-                        <span className="text-[10px] text-gray-400">+{callIn.points ?? POINTS_MAP[callIn.type]}pt</span>
+                      {getCallInPoints(callIn) > 0 && (
+                        <span className="text-[10px] text-gray-400">+{getCallInPoints(callIn)}pt</span>
                       )}
                     </div>
                   </div>

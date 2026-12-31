@@ -5,7 +5,17 @@ import Header from '../components/Header';
 import DesktopPageHeader from '../components/DesktopPageHeader';
 import { useAppStore } from '../store/appStore';
 import WorkFileModal from '../components/WorkFileModal';
-import { get90DayPoints, get90DayCallIns, pointsColor, pointsEmoji } from './CallIns';
+import {
+  getEffectivePoints,
+  getWindowCallIns,
+  getCallInPoints,
+  getDisciplineLevel,
+  pointsColor,
+  pointsEmoji,
+  isAtRiskStanding,
+  isCoachingStanding,
+  isAttendanceAlertEligible,
+} from '../lib/attendancePoints';
 import { openPrintWindow, statsRowHtml, badgeHtml, disciplineColor, disciplineLabel } from '../lib/printReport';
 import { toast, confirmDialog } from '../lib/uiDialog';
 
@@ -176,8 +186,9 @@ function AssociateModal({ associate, onClose, onSave }) {
 
 function ViewAssociateModal({ associate, onClose }) {
   const { callIns } = useAppStore();
-  const pts  = get90DayPoints(callIns, associate.id);
-  const incidents = get90DayCallIns(callIns, associate.id);
+  const pts  = getEffectivePoints(callIns, associate.id);
+  const incidents = getWindowCallIns(callIns, associate.id);
+  const standing = getDisciplineLevel(pts);
 
   return (
     <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
@@ -222,13 +233,16 @@ function ViewAssociateModal({ associate, onClose }) {
             </div>
             <p className="text-[11px] opacity-80">
               {pts === 0 ? 'No incidents in the last 6 months — great attendance!' :
-               pts <= 2 ? `${incidents.length} incident${incidents.length !== 1 ? 's' : ''} — within acceptable range` :
-               pts <= 4 ? `${incidents.length} incidents — verbal warning recommended` :
-               `${incidents.length} incidents — written warning / counseling required`}
+               `${incidents.length} incident${incidents.length !== 1 ? 's' : ''} — ${standing.label}: ${standing.action}`}
             </p>
-            {pts >= 5 && (
+            {isAtRiskStanding(pts) && (
               <div className="mt-2 flex items-center gap-1.5 text-[11px] font-semibold">
-                <AlertTriangle size={12} /> Action required — review Work File
+                <AlertTriangle size={12} /> At risk — {standing.label}. Review Work File
+              </div>
+            )}
+            {isCoachingStanding(pts) && (
+              <div className="mt-2 flex items-center gap-1.5 text-[11px] font-semibold">
+                Coaching — schedule a conversation
               </div>
             )}
           </div>
@@ -236,16 +250,19 @@ function ViewAssociateModal({ associate, onClose }) {
           {/* Recent incidents list */}
           {incidents.length > 0 && (
             <div className="space-y-1.5">
-              <p className="text-xs font-bold text-gray-500 uppercase tracking-wide">Recent Incidents (90d)</p>
-              {incidents.slice(0, 5).map(c => (
+              <p className="text-xs font-bold text-gray-500 uppercase tracking-wide">Recent Incidents (180 days)</p>
+              {incidents.slice(0, 5).map(c => {
+                const incidentPts = getCallInPoints(c);
+                return (
                 <div key={c.id} className="flex items-center gap-2 bg-gray-50 rounded-xl px-3 py-2">
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${pointsColor(c.points ?? 0)}`}>
-                    +{c.points ?? 0}pt
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${pointsColor(incidentPts)}`}>
+                    +{incidentPts}pt
                   </span>
                   <span className="text-xs text-gray-700 font-medium">{c.type}</span>
                   <span className="text-xs text-gray-400 ml-auto">{c.date}</span>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
@@ -318,7 +335,7 @@ export default function Associates() {
       return ms && mst && mp;
     });
     const active   = list.filter(a => a.status === 'active').length;
-    const atRisk   = list.filter(a => (get90DayPoints(callIns, a.id) || 0) >= 4).length;
+    const atRisk   = list.filter(a => isAttendanceAlertEligible(a) && isAtRiskStanding(getEffectivePoints(callIns, a.id))).length;
     const html = `
       ${statsRowHtml([
         { value: list.length, label: 'Total Listed' },
@@ -334,7 +351,7 @@ export default function Associates() {
         </tr></thead>
         <tbody>
           ${list.map(a => {
-            const pts = get90DayPoints(callIns, a.id) || 0;
+            const pts = getEffectivePoints(callIns, a.id) || 0;
             const dc  = disciplineColor(pts);
             return '<tr>' +
               '<td><strong>' + a.name + '</strong></td>' +
@@ -483,12 +500,16 @@ export default function Associates() {
                   )}
                   {/* 6-month attendance points badge */}
                   {(() => {
-                    const pts = get90DayPoints(callIns, assoc.id);
-                    const cnt = get90DayCallIns(callIns, assoc.id).length;
+                    const pts = getEffectivePoints(callIns, assoc.id);
+                    const cnt = getWindowCallIns(callIns, assoc.id).length;
                     if (cnt === 0) return null;
+                    const standing = getDisciplineLevel(pts);
+                    const atRisk = isAttendanceAlertEligible(assoc) && isAtRiskStanding(pts);
+                    const coaching = isAttendanceAlertEligible(assoc) && isCoachingStanding(pts);
                     return (
                       <p className={`flex items-center gap-1 text-[10px] font-bold mt-1 px-1.5 py-0.5 rounded-full border w-fit ${pointsColor(pts)}`}>
-                        <Shield size={9} /> {pointsEmoji(pts)} {pts} pt{pts !== 1 ? 's' : ''} · {cnt} incident{cnt !== 1 ? 's' : ''} (90d)
+                        <Shield size={9} /> {pointsEmoji(pts)} {pts} pt{pts !== 1 ? 's' : ''} · {standing.label} · {cnt} incident{cnt !== 1 ? 's' : ''} (180 days)
+                        {atRisk ? ' · At risk' : coaching ? ' · Coaching' : ''}
                       </p>
                     );
                   })()}
