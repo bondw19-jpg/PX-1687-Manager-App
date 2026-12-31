@@ -31,12 +31,17 @@ import {
   Info, AlertTriangle, CheckCircle, XCircle,
 } from 'lucide-react';
 import { useAppStore } from '../store/appStore';
+import { getCallInPoints } from '../lib/attendancePoints';
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
 function safeDate(str) {
   if (!str) return null;
   try {
+    if (typeof str === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(str)) {
+      const [y, m, d] = str.split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
     const d = typeof str === 'string' ? parseISO(str) : new Date(str);
     return isValid(d) ? d : null;
   } catch { return null; }
@@ -97,9 +102,7 @@ function generateActivities({
   callIns.forEach(c => {
     const d = safeDate(c.createdAt || c.date);
     if (!d || d < cutoff) return;
-    const pts = c.points !== undefined ? c.points
-      : (c.subtypeId && CALLIN_SUBTYPE_LABELS[c.subtypeId] ? undefined
-      : ({ 'No-Show': 3, 'Unexcused': 2, 'Late/Tardy': 1 }[c.type] ?? 0));
+    const pts = getCallInPoints(c);
     const subtypeLabel = c.subtypeId ? (CALLIN_SUBTYPE_LABELS[c.subtypeId] || c.subtypeId) : c.type;
     const catIcon = CAT_ICONS[c.categoryId] || '📋';
     const isZero = (c.points === 0) || c.categoryId === 'protected' || c.categoryId === 'emergency';

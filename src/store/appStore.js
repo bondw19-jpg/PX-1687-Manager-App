@@ -2,6 +2,15 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { normalizeUserProfile } from '../lib/roles';
 import { uniformSkuKey } from '../lib/uniformSku';
+import {
+  getCallInPoints,
+  getEffectivePoints,
+  getWindowCallIns,
+  getDisciplineLevel,
+  getWorkFileKey,
+  findWorkFileRowsForDeletedCallIn,
+} from '../lib/attendancePoints';
+import { todayLocalDate, isFutureLocalDate } from '../lib/localDate';
 
 // Returns only the first name (first word) from a full name string
 function firstName(str) {
@@ -272,8 +281,9 @@ export const useAppStore = create(
       // ── Call-Ins ──────────────────────────────────────────────────────────
       callIns: [],
       addCallIn: (c) => {
+        if (isFutureLocalDate(c?.date)) return;
         const u   = get().user;
-        const doc = { ...c, id: `callin_${Date.now()}`, createdAt: new Date().toISOString(),
+        const doc = { ...c, date: c.date || todayLocalDate(), id: `callin_${Date.now()}`, createdAt: new Date().toISOString(),
           createdBy: u ? { uid: u.uid, name: firstName(u.name || u.email?.split('@')[0]) } : null };
         set(s => ({ callIns: [doc, ...s.callIns] }));
         fsWrite('callIns', doc.id, doc);
@@ -284,71 +294,29 @@ export const useAppStore = create(
         // trail — regardless of whether a discipline threshold has been crossed.
         // Protected / emergency categories (0 pts) are skipped.
         if (doc.associateId) {
-          const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - 180);
-
-          // Resolve point value — supports new subtype system and legacy types
-          const getDocPoints = (x) => {
-            if (x.points !== undefined) return x.points;
-            const LEGACY_MAP = { 'No-Show': 3, 'Unexcused': 2, 'Late/Tardy': 1, 'Excused': 0 };
-            return LEGACY_MAP[x.type] ?? 0;
-          };
-
-          // Category → Work File key mapping
-          const getCatKey = (x) => {
-            if (x.categoryId === 'absence') return 'A';
-            if (x.categoryId === 'tardiness') return 'F';
-            if (x.categoryId === 'early_departure') return 'E';
-            if (x.categoryId === 'protected' || x.categoryId === 'emergency') return '';
-            // Legacy
-            const LEGACY_KEY = { 'No-Show': 'A', 'Unexcused': 'B', 'Late/Tardy': 'F', 'Excused': '' };
-            return LEGACY_KEY[x.type] || 'G';
-          };
-
-          const catKey = getCatKey(doc);
+          const catKey = getWorkFileKey(doc);
           // Skip protected / emergency (0 pts, no catKey)
           if (catKey) {
-            // Build the full 6-month window for this associate (include the new doc)
-            // Note: set() already ran above so get().callIns may already contain doc;
-            // de-duplicate by id to avoid double-counting.
-            const allRecent = get().callIns.filter(x =>
-              x.associateId === doc.associateId && new Date(x.date) >= cutoff
-            );
-            // Ensure the new doc is included exactly once
-            const recentMap = new Map(allRecent.map(x => [x.id, x]));
-            recentMap.set(doc.id, doc);
-            const recent = Array.from(recentMap.values());
-
-            const rawPts = recent.reduce((s, x) => s + getDocPoints(x), 0);
+            const recent = getWindowCallIns(get().callIns, doc.associateId);
             const count  = recent.length;
-
-            // Point Recovery: streak resets when a new incident is logged,
-            // so recovery is effectively 0 right now — but compute for the note.
-            const lastDate = recent
-              .map(x => new Date(x.date))
-              .reduce((latest, d) => (d > latest ? d : latest), new Date(0));
-            const cleanDays = Math.floor((new Date() - lastDate) / 86400000);
-            const recovery  = cleanDays >= 60 ? 1.0 : cleanDays >= 30 ? 0.5 : 0;
-            const pts       = Math.max(0, Math.round((rawPts - recovery) * 10) / 10);
-
-            // Discipline label for context in the work-file entry
-            const getDisciplineLabel = (p) => {
-              if (p >= 8) return 'Termination Eligible';
-              if (p >= 6) return 'Final Written Warning';
-              if (p >= 4) return 'First Written Warning';
-              if (p >= 2) return 'Coaching';
-              return 'Below threshold';
-            };
+            const pts    = getEffectivePoints(get().callIns, doc.associateId);
+            const rawPts = recent.reduce((s, x) => s + getCallInPoints(x), 0);
+            const recovery = Math.max(0, Math.round((rawPts - pts) * 10) / 10);
 
             const subtypeLabel = doc.subtypeId
               ? doc.subtypeId.replace(/_/g, ' ')
               : doc.type;
             const recoveryNote = recovery > 0 ? ` (−${recovery} pt recovery applied)` : '';
-            const disciplineNote = pts > 0 ? ` — ${getDisciplineLabel(pts)}` : '';
+            const standing = getDisciplineLevel(pts);
+            const disciplineNote = pts > 0 ? ` — ${standing.label}` : '';
 
             const newRow = {
               id:      Date.now() + Math.random(),
               date:    doc.date,
               key:     catKey,
+              callInId: doc.id,
+              autoGenerated: true,
+              source: 'attendance',
               details: `Auto [PX Policy]: ${subtypeLabel} — incident #${count} / ${pts} pts in 6 months${recoveryNote}${disciplineNote}.${doc.reason ? ' Reason: ' + doc.reason : ''}${doc.managerNote ? ' Note: ' + doc.managerNote : ''}`,
               addedBy: u ? { uid: u.uid, name: firstName(u.name || u.email?.split('@')[0]) } : null,
             };
@@ -364,8 +332,30 @@ export const useAppStore = create(
         }
       },
       deleteCallIn: (id) => {
+        const callIn = get().callIns.find(c => c.id === id);
         set(s => ({ callIns: s.callIns.filter(c => c.id !== id) }));
         fsDel('callIns', id);
+
+        if (callIn?.associateId) {
+          const existing = get().workFiles[callIn.associateId];
+          if (existing?.rows?.length) {
+            const toRemove = findWorkFileRowsForDeletedCallIn(existing.rows, callIn);
+            if (toRemove.length > 0) {
+              const removeIds = new Set(toRemove.map(r => r.id));
+              const updatedFile = {
+                ...existing,
+                rows: existing.rows.filter(r => !removeIds.has(r.id)),
+                savedAt: new Date().toISOString(),
+              };
+              set(s => ({ workFiles: { ...s.workFiles, [callIn.associateId]: updatedFile } }));
+              if (get().dbMode === 'firestore') {
+                import('../lib/firestoreSync')
+                  .then(({ fsSaveWorkFile }) => fsSaveWorkFile(callIn.associateId, updatedFile))
+                  .catch(() => {});
+              }
+            }
+          }
+        }
       },
 
       // ── Lend / Borrow (SHARED) ────────────────────────────────────────────

@@ -23,59 +23,30 @@
  *   link:  route path the user should navigate to (e.g. '/callins')
  */
 
-import { subDays, isAfter, differenceInDays, differenceInCalendarDays, parseISO, isValid } from 'date-fns';
+import { differenceInDays, differenceInCalendarDays, parseISO, isValid } from 'date-fns';
+import {
+  getEffectivePoints,
+  getWindowCallIns,
+  getDisciplineLevel,
+  isAttendanceAlertEligible,
+} from './attendancePoints.js';
+import { parseLocalDate } from './localDate.js';
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
 function safeDate(str) {
   if (!str) return null;
   try {
+    if (typeof str === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(str)) {
+      return parseLocalDate(str);
+    }
     const d = typeof str === 'string' ? parseISO(str) : new Date(str);
     return isValid(d) ? d : null;
   } catch { return null; }
 }
 
-function getCallInPoints(c) {
-  if (c.points !== undefined) return Number(c.points);
-  const LEGACY = { 'No-Show': 3, 'Unexcused': 2, 'Late/Tardy': 1, 'Excused': 0 };
-  return LEGACY[c.type] ?? 0;
-}
-
-function get90DayCallIns(callIns, associateId) {
-  const cutoff = subDays(new Date(), 180);
-  return callIns.filter(
-    c => c.associateId === associateId && isAfter(new Date(c.date), cutoff)
-  );
-}
-
-/**
- * getEffectivePoints — mirrors the logic in CallIns.jsx.
- * Applies 60/120-day clean-streak recovery automatically:
- *   120+ days clean → −1.0 pt
- *   60–119 days clean → −0.5 pt
- *   < 60 days clean → no deduction
- */
-function getEffectivePoints(callIns, associateId) {
-  const recent = get90DayCallIns(callIns, associateId);
-  if (recent.length === 0) return 0;
-
-  const rawPts = recent.reduce((sum, c) => sum + getCallInPoints(c), 0);
-  if (rawPts <= 0) return 0;
-
-  const lastDate = recent
-    .map(c => new Date(c.date))
-    .reduce((latest, d) => (d > latest ? d : latest), new Date(0));
-
-  const cleanDays = differenceInDays(new Date(), lastDate);
-  let recovery = 0;
-  if (cleanDays >= 120) recovery = 1.0;
-  else if (cleanDays >= 60) recovery = 0.5;
-
-  return Math.max(0, Math.round((rawPts - recovery) * 10) / 10);
-}
-
 function get90DayCount(callIns, associateId) {
-  return get90DayCallIns(callIns, associateId).length;
+  return getWindowCallIns(callIns, associateId).length;
 }
 
 // ─── main generator ───────────────────────────────────────────────────────────
@@ -107,17 +78,18 @@ export function generateNotifications({
   const today  = new Date();
 
   // ── 1. ATTENDANCE: per-associate 6-month point thresholds ──────────────────
-  associates.forEach(a => {
+  associates.filter(isAttendanceAlertEligible).forEach(a => {
     const pts   = getEffectivePoints(callIns, a.id);
     const count = get90DayCount(callIns, a.id);
     if (pts <= 0) return;
+    const standing = getDisciplineLevel(pts);
 
     if (pts >= 8) {
       alerts.push({
         id: `att-crit-${a.id}`,
         type: 'attendance', level: 'critical',
         icon: '🔴',
-        title: `${a.name} — Termination Eligible`,
+        title: `${a.name} — ${standing.label}`,
         body:  `${pts} pts in 6 months (${count} incident${count !== 1 ? 's' : ''}). Immediate action required.`,
         link: '/callins',
         ts: Date.now(),
@@ -127,7 +99,7 @@ export function generateNotifications({
         id: `att-final-${a.id}`,
         type: 'attendance', level: 'critical',
         icon: '⚠️',
-        title: `${a.name} — Final Written Warning`,
+        title: `${a.name} — ${standing.label}`,
         body:  `${pts} pts in 6 months. Issue Final Written Warning per PX policy.`,
         link: '/callins',
         ts: Date.now(),
@@ -137,7 +109,7 @@ export function generateNotifications({
         id: `att-first-${a.id}`,
         type: 'attendance', level: 'warning',
         icon: '📋',
-        title: `${a.name} — First Written Warning`,
+        title: `${a.name} — ${standing.label}`,
         body:  `${pts} pts in 6 months. Issue First Written Warning.`,
         link: '/callins',
         ts: Date.now(),
@@ -147,7 +119,7 @@ export function generateNotifications({
         id: `att-coach-${a.id}`,
         type: 'attendance', level: 'info',
         icon: '💬',
-        title: `${a.name} — Coaching Needed`,
+        title: `${a.name} — ${standing.label}`,
         body:  `${pts} pts in 6 months. Schedule a coaching conversation.`,
         link: '/callins',
         ts: Date.now(),

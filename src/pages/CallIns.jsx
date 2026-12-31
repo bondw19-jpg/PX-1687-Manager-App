@@ -1,5 +1,4 @@
 import React, { useState, useMemo } from 'react';
-import { format, subDays, isAfter, differenceInDays } from 'date-fns';
 import {
   PhoneMissed, Plus, X, Search, BarChart2, User,
   Shield, Clock, AlertTriangle, CheckCircle2, ChevronDown,
@@ -11,6 +10,37 @@ import { useAppStore } from '../store/appStore';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import { openPrintWindow, statsRowHtml, badgeHtml, disciplineColor, printAssociateAttendanceReport } from '../lib/printReport';
 import { toast, confirmDialog } from '../lib/uiDialog';
+import {
+  getCallInPoints,
+  getEffectivePoints,
+  getCleanStreak,
+  getDisciplineLevel,
+  pointsColor,
+  pointsEmoji,
+  getWindowCallIns,
+  getRawWindowPoints,
+  DISCIPLINE_LEVELS,
+} from '../lib/attendancePoints';
+import {
+  parseLocalDate,
+  todayLocalDate,
+  currentLocalMonth,
+  isFutureLocalDate,
+  dateMatchesMonthYear,
+} from '../lib/localDate';
+
+export {
+  getCallInPoints,
+  getEffectivePoints,
+  getCleanStreak,
+  getDisciplineLevel,
+  pointsColor,
+  pointsEmoji,
+  DISCIPLINE_LEVELS,
+};
+export { getWindowCallIns as get90DayCallIns, getRawWindowPoints as get90DayPoints };
+const get90DayCallIns = getWindowCallIns;
+const get90DayPoints = getRawWindowPoints;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PANDA EXPRESS ATTENDANCE POINT SYSTEM
@@ -111,13 +141,6 @@ const MONTHS = ['All Months','January','February','March','April','May','June',
 // HELPER FUNCTIONS
 // ─────────────────────────────────────────────────────────────────────────────
 
-// Get point value from a call-in record (supports new subtype system + legacy)
-export function getCallInPoints(callIn) {
-  if (callIn.points !== undefined) return callIn.points;
-  if (callIn.subtypeId && SUBTYPE_MAP[callIn.subtypeId]) return SUBTYPE_MAP[callIn.subtypeId].points;
-  return POINTS_BY_TYPE[callIn.type] ?? 0;
-}
-
 // Get category info for a call-in record
 export function getCallInCategory(callIn) {
   if (callIn.categoryId) {
@@ -131,123 +154,13 @@ export function getCallInCategory(callIn) {
   return PX_ATTENDANCE_POLICY.categories.find(c => c.id === legacyMap[callIn.type]) || CALL_IN_TYPES[1];
 }
 
-// 6-month rolling window (180 days) — raw sum, no recovery applied
-export function get90DayPoints(callIns, associateId) {
-  const cutoff = subDays(new Date(), 180);
-  return callIns
-    .filter(c => c.associateId === associateId && isAfter(new Date(c.date), cutoff))
-    .reduce((sum, c) => sum + getCallInPoints(c), 0);
-}
-
-export function get90DayCallIns(callIns, associateId) {
-  const cutoff = subDays(new Date(), 180);
-  return callIns.filter(
-    c => c.associateId === associateId && isAfter(new Date(c.date), cutoff)
-  );
-}
-
-/**
- * getEffectivePoints(callIns, associateId) → number
- *
- * PX Attendance Point Recovery — fully automatic:
- *   - Start with raw 6-month rolling points
- *   - Find the most recent call-in date for this associate
- *   - Count days since that incident (the "clean streak")
- *   - Apply deduction:
- *       120+ days clean → −1.0 pt  (capped at 0)
- *       60–119 days clean → −0.5 pt (capped at 0)
- *       < 60 days clean  → no deduction
- *   - Associates with zero incidents always show 0
- *
- * This function is used everywhere discipline levels, leaderboard,
- * notifications, and work-file triggers are evaluated.
- */
-export function getEffectivePoints(callIns, associateId) {
-  const recent = get90DayCallIns(callIns, associateId);
-  if (recent.length === 0) return 0;
-
-  const rawPts = recent.reduce((sum, c) => sum + getCallInPoints(c), 0);
-  if (rawPts <= 0) return 0;
-
-  // Find the most recent incident date
-  const lastDate = recent
-    .map(c => new Date(c.date))
-    .reduce((latest, d) => (d > latest ? d : latest), new Date(0));
-
-  const cleanDays = differenceInDays(new Date(), lastDate);
-
-  let recovery = 0;
-  if (cleanDays >= 120) recovery = 1.0;
-  else if (cleanDays >= 60) recovery = 0.5;
-
-  return Math.max(0, Math.round((rawPts - recovery) * 10) / 10);
-}
-
-/**
- * getCleanStreak(callIns, associateId) → { days, recovery, label }
- * Returns clean-streak info for display in the UI.
- */
-export function getCleanStreak(callIns, associateId) {
-  const recent = get90DayCallIns(callIns, associateId);
-  if (recent.length === 0) return { days: 180, recovery: 0, label: '180+ days clean ✅' };
-
-  const lastDate = recent
-    .map(c => new Date(c.date))
-    .reduce((latest, d) => (d > latest ? d : latest), new Date(0));
-
-  const days = differenceInDays(new Date(), lastDate);
-  let recovery = 0;
-  let label = '';
-
-  if (days >= 120) {
-    recovery = 1.0;
-    label = `${days}-day clean streak → −1.0 pt applied ✅`;
-  } else if (days >= 60) {
-    recovery = 0.5;
-    label = `${days}-day clean streak → −0.5 pt applied ✅`;
-  } else if (days > 0) {
-    const next = 60 - days;
-    label = `${days}-day clean streak · ${next} day${next !== 1 ? 's' : ''} until −0.5 pt recovery`;
-  } else {
-    label = 'Incident today — recovery streak reset';
-  }
-
-  return { days, recovery, label };
-}
-
-// Progressive discipline thresholds
-export const DISCIPLINE_LEVELS = [
-  { min: 0,   max: 1.9, label: 'Good Standing',      color: 'text-green-700',  bg: 'bg-green-50',  border: 'border-green-200', emoji: '✅', action: 'No action required' },
-  { min: 2,   max: 3.9, label: 'Coaching',            color: 'text-blue-700',   bg: 'bg-blue-50',   border: 'border-blue-200',  emoji: '💬', action: 'Verbal coaching conversation' },
-  { min: 4,   max: 5.9, label: 'First Written Warning', color: 'text-yellow-700', bg: 'bg-yellow-50', border: 'border-yellow-200', emoji: '📋', action: 'Issue First Written Warning' },
-  { min: 6,   max: 7.9, label: 'Final Written Warning', color: 'text-orange-700', bg: 'bg-orange-50', border: 'border-orange-200', emoji: '⚠️', action: 'Issue Final Written Warning' },
-  { min: 8,   max: Infinity, label: 'Termination Eligible', color: 'text-red-700', bg: 'bg-red-50', border: 'border-red-200', emoji: '🔴', action: 'Eligible for termination per policy' },
-];
-
-export function getDisciplineLevel(pts) {
-  return DISCIPLINE_LEVELS.find(d => pts >= d.min && pts <= d.max) || DISCIPLINE_LEVELS[0];
-}
-
-// Color/emoji helpers updated for new thresholds
-export function pointsColor(pts) {
-  const d = getDisciplineLevel(pts);
-  return `${d.color} ${d.bg} ${d.border}`;
-}
-
-export function pointsEmoji(pts) {
-  if (pts < 2)  return '✅';
-  if (pts < 4)  return '💬';
-  if (pts < 6)  return '📋';
-  if (pts < 8)  return '⚠️';
-  return '🔴';
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 // LOG CALL-IN MODAL — Full PX Policy
 // ─────────────────────────────────────────────────────────────────────────────
-function LogCallInModal({ onClose, onSave, associates }) {
-  const today = format(new Date(), 'yyyy-MM-dd');
-  const now   = format(new Date(), 'HH:mm');
+function LogCallInModal({ onClose, onSave, associates, callIns }) {
+  const today = todayLocalDate();
+  const nowDate = new Date();
+  const now   = `${String(nowDate.getHours()).padStart(2, '0')}:${String(nowDate.getMinutes()).padStart(2, '0')}`;
 
   const firstCat = PX_ATTENDANCE_POLICY.categories[0];
   const firstSub = firstCat.subtypes[0];
@@ -282,10 +195,26 @@ function LogCallInModal({ onClose, onSave, associates }) {
     setForm(f => ({ ...f, associateId: id, associateName: a?.name || '' }));
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!form.associateName) return toast('Select an associate', { type: 'error' });
     if (!form.categoryId)    return toast('Select an attendance category', { type: 'error' });
     if (!form.subtypeId)     return toast('Select a specific type', { type: 'error' });
+    if (!form.date)          return toast('Select a date', { type: 'error' });
+    if (isFutureLocalDate(form.date)) {
+      return toast('Attendance cannot be logged for a future date.', { type: 'error' });
+    }
+    const duplicate = (callIns || []).some(c =>
+      c.associateId === form.associateId && c.date === form.date
+    );
+    if (duplicate) {
+      const ok = await confirmDialog({
+        title: 'Possible duplicate',
+        message: `${form.associateName} already has an attendance record on ${form.date}. Save this second record anyway?`,
+        confirmText: 'Save anyway',
+        cancelText: 'Go back',
+      });
+      if (!ok) return;
+    }
     onSave({
       ...form,
       points: pointValue,
@@ -339,7 +268,7 @@ function LogCallInModal({ onClose, onSave, associates }) {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-xs font-semibold text-gray-600 mb-1.5 block">Date</label>
-              <input type="date" className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm"
+              <input type="date" max={today} className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm"
                 value={form.date} onChange={e => setForm(f => ({ ...f, date: e.target.value }))} />
             </div>
             <div>
@@ -542,7 +471,12 @@ function CallInDetailModal({ callIn, onClose, onDelete, associates, allCallIns }
   const typeLabel = subtype?.label || callIn.type || 'Unknown';
 
   const handleDelete = async () => {
-    const ok = await confirmDialog({ title: `Remove this attendance record for ${callIn.associateName}?`, message: 'This cannot be undone.', confirmText: 'Remove', danger: true });
+    const ok = await confirmDialog({
+      title: `Remove this attendance record for ${callIn.associateName}?`,
+      message: 'This will also remove the matching auto work-file row for this call-in. This cannot be undone.',
+      confirmText: 'Remove both',
+      danger: true,
+    });
     if (ok) {
       onDelete(callIn.id);
       onClose();
@@ -1020,8 +954,8 @@ function PointsLeaderboard({ callIns, associates, onPrintAssociate }) {
       <div className="mt-3 pt-3 border-t border-gray-100 flex items-start gap-1.5 text-[10px] text-gray-400">
         <TrendingDown size={11} className="mt-0.5 text-green-500 shrink-0" />
         <span>
-          Recovery: <strong className="text-green-600">−0.5 pt</strong> after 30 clean days ·{' '}
-          <strong className="text-green-600">−1.0 pt</strong> after 60 clean days · Applied automatically
+          Recovery: <strong className="text-green-600">−0.5 pt</strong> after 60 clean days ·{' '}
+          <strong className="text-green-600">−1.0 pt</strong> after 120 clean days · Applied automatically
         </span>
       </div>
       {/* Legend */}
@@ -1044,6 +978,7 @@ export default function CallIns() {
   const [showModal, setShowModal] = useState(false);
   const [search,    setSearch]    = useState('');
   const [monthFilter, setMonthFilter] = useState('All Months');
+  const [yearFilter,  setYearFilter]  = useState(String(new Date().getFullYear()));
   const [typeFilter,  setTypeFilter]  = useState('All Types');
 
   const handlePrint = () => {
@@ -1120,7 +1055,9 @@ export default function CallIns() {
           <div class="legend-item">🛡️ Protected absences = 0 points</div>
         </div>
       </div>`;
-    openPrintWindow({ title: 'Call-In & Attendance Report', subtitle: format(new Date(), 'MMMM yyyy'), html });
+    const printNow = new Date();
+    const printSubtitle = printNow.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    openPrintWindow({ title: 'Call-In & Attendance Report', subtitle: printSubtitle, html });
   };
 
   // Per-associate attendance report
@@ -1128,7 +1065,7 @@ export default function CallIns() {
     printAssociateAttendanceReport(assoc, callIns);
   };
 
-  const currentMonth = format(new Date(), 'yyyy-MM');
+  const currentMonth = currentLocalMonth();
   const totalCallIns = callIns.length;
   const thisMonth    = callIns.filter(c => c.date?.startsWith(currentMonth)).length;
 
@@ -1145,7 +1082,8 @@ export default function CallIns() {
   const dayMap = { Sun:0, Mon:0, Tue:0, Wed:0, Thu:0, Fri:0, Sat:0 };
   callIns.forEach(c => {
     if (c.date) {
-      const d = new Date(c.date + 'T12:00:00');
+      const d = parseLocalDate(c.date);
+      if (!d) return;
       const key = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getDay()];
       dayMap[key]++;
     }
@@ -1158,7 +1096,7 @@ export default function CallIns() {
   const filtered = callIns.filter(c => {
     const matchSearch = c.associateName?.toLowerCase().includes(search.toLowerCase()) || c.date?.includes(search);
     const matchMonth  = monthFilter === 'All Months' ||
-      c.date?.includes(`-${String(MONTHS.indexOf(monthFilter)).padStart(2, '0')}-`);
+      dateMatchesMonthYear(c.date, MONTHS.indexOf(monthFilter), yearFilter);
     const matchType   = typeFilter === 'All Types'
       || c.categoryId === typeFilter
       || c.type === typeFilter;
@@ -1249,6 +1187,16 @@ export default function CallIns() {
               <select className="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white shadow-sm"
                 value={monthFilter} onChange={e => setMonthFilter(e.target.value)}>
                 {MONTHS.map(m => <option key={m}>{m}</option>)}
+              </select>
+              <select className="w-[92px] border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white shadow-sm"
+                value={yearFilter} onChange={e => setYearFilter(e.target.value)}
+                disabled={monthFilter === 'All Months'}>
+                {Array.from(new Set([
+                  new Date().getFullYear(),
+                  ...callIns.map(c => parseLocalDate(c.date)?.getFullYear()).filter(Boolean),
+                ])).sort((a, b) => b - a).map(y => (
+                  <option key={y} value={String(y)}>{y}</option>
+                ))}
               </select>
               <select className="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white shadow-sm"
                 value={typeFilter} onChange={e => setTypeFilter(e.target.value)}>
@@ -1350,6 +1298,7 @@ export default function CallIns() {
           onClose={() => setShowModal(false)}
           onSave={addCallIn}
           associates={associates}
+          callIns={callIns}
         />
       )}
     </div>

@@ -67,7 +67,7 @@ export const UPDATES = [
     summary: 'Full PX Attendance Point System, auto point recovery, per-associate print reports, and Print/PDF across all modules.',
     changes: [
       { type: 'new',     text: 'PX Attendance Point System — Tardiness 0.5/1/1.5 pts, Early Dep 1/2 pts, Absence 1/2/3 pts, Protected 0 pts' },
-      { type: 'new',     text: 'Automatic 30/60-day clean-streak point recovery (−0.5 after 30 days, −1.0 after 60 days)' },
+      { type: 'new',     text: 'Automatic 60/120-day clean-streak point recovery (−0.5 after 60 days, −1.0 after 120 days)' },
       { type: 'new',     text: 'Progressive discipline: Coaching → First Written → Final Written → Termination Eligible' },
       { type: 'new',     text: 'Per-associate printable attendance report with 90-day incident table, expired records & signature block' },
       { type: 'new',     text: 'Print report entry points: associate picker, leaderboard row printer icon & call-in detail modal' },
