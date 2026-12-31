@@ -2,16 +2,41 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
 
-    // Team note attachments are shared with signed-in store users through Team Notes.
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function adminEmail() {
+      return signedIn()
+        && request.auth.token.email != null
+        && request.auth.token.email == 'bondw19@gmail.com';
+    }
+
+    function memberPath() {
+      return /databases/(default)/documents/stores/store_1687/members/$(request.auth.uid);
+    }
+
+    function isActiveStoreMember() {
+      return adminEmail()
+        || (
+          signedIn()
+          && firestore.exists(memberPath())
+          && firestore.get(memberPath()).data.disabled != true
+          && firestore.get(memberPath()).data.status != 'disabled'
+          && firestore.get(memberPath()).data.status != 'pending'
+        );
+    }
+
+    // Team note attachments are shared with active store members only.
     // Path: noteAttachments/team/{noteId}/{attachmentId}
     match /noteAttachments/team/{noteId}/{attachmentId} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isActiveStoreMember();
     }
 
     // Private My Notes attachments are scoped by Firebase Auth UID.
     // Path: noteAttachments/my/{userId}/{noteId}/{attachmentId}
     match /noteAttachments/my/{userId}/{noteId}/{attachmentId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read, write: if signedIn() && request.auth.uid == userId;
     }
 
     // Legacy private attachment path used before UID scoping. New uploads must not

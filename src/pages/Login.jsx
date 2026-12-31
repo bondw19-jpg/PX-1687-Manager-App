@@ -125,15 +125,29 @@ export default function Login() {
           setLoadingMsg('');
           return;
         }
+        if (memberErr?.code === 'account-pending' || memberErr?.message === 'account-pending') {
+          await signOut(auth);
+          setError('Your account is waiting for admin approval. Please contact your manager.');
+          setLoading(false);
+          setLoadingMsg('');
+          return;
+        }
+        await signOut(auth);
+        setError('Could not load your store profile. Please contact your manager.');
+        setLoading(false);
+        setLoadingMsg('');
+        return;
       }
 
-      const finalUser = memberProfile || {
-        uid:     u.uid,
-        email:   u.email,
-        name:    u.displayName || name || u.email.split('@')[0],
-        role:    u.email === ADMIN_EMAIL ? 'admin' : 'manager',
-        storeId: 'store_1687',
-      };
+      if (!memberProfile) {
+        await signOut(auth);
+        setError('Could not load your store profile. Please contact your manager.');
+        setLoading(false);
+        setLoadingMsg('');
+        return;
+      }
+
+      const finalUser = memberProfile;
       setUser(finalUser);
       setActiveSession(null);
       setTimeout(() => connectFirestore().catch(() => {}), 0);
@@ -162,26 +176,28 @@ export default function Login() {
 
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
       const u    = cred.user;
-      let memberProfile = null;
       try {
-        memberProfile = await loadOrCreateMemberProfile(u, {
+        const memberProfile = await loadOrCreateMemberProfile(u, {
           email: u.email,
           name: name.trim(),
           role: 'manager',
         });
-      } catch {
-        // Registration still works offline/local if Firestore is unreachable.
+        setUser(memberProfile);
+        setActiveSession(null);
+        setTimeout(() => connectFirestore().catch(() => {}), 0);
+        navigate('/');
+      } catch (memberErr) {
+        const { signOut } = await import('firebase/auth');
+        await signOut(auth);
+        if (memberErr?.code === 'account-pending' || memberErr?.message === 'account-pending') {
+          setInfo('Account created. An admin must approve you before you can use Manager Hub.');
+          setMode('login');
+        } else if (memberErr?.code === 'account-disabled' || memberErr?.message === 'account-disabled') {
+          setError('Your account has been disabled. Please contact your manager.');
+        } else {
+          setError('Account created, but store access could not be requested. Please contact your manager.');
+        }
       }
-      setUser(memberProfile || {
-        uid:     u.uid,
-        email:   u.email,
-        name:    name.trim(),
-        role:    'manager',
-        storeId: 'store_1687',
-      });
-      setActiveSession(null);
-      setTimeout(() => connectFirestore().catch(() => {}), 0);
-      navigate('/');
     } catch (err) {
       setError(friendlyError(err.code || err.message));
     } finally {

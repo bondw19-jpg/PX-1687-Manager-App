@@ -177,13 +177,8 @@ function AuthSessionGate({ children }) {
           } catch (profileErr) {
             console.warn('[AuthSession] Profile load failed:', profileErr?.code || profileErr?.message);
             if (!active) return;
-            setUser({
-              uid: authUser.uid,
-              email: authUser.email || '',
-              name: authUser.displayName || authUser.email?.split('@')[0] || 'User',
-              role: authUser.email === 'bondw19@gmail.com' ? 'admin' : 'manager',
-              storeId: 'store_1687',
-            });
+            // Pending, disabled, or missing member records must not unlock the app.
+            setUser(null);
           } finally {
             if (active) setAuthReady(true);
           }
