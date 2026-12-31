@@ -789,7 +789,10 @@ export async function initFirestoreSync(set, get) {
         console.log('[FS] Role profile loaded:', memberProfile.role);
       } catch (roleErr) {
         console.warn('[FS] Role profile load failed:', roleErr?.code || roleErr?.message);
-        if (roleErr?.code === 'account-disabled' || roleErr?.message === 'account-disabled') {
+        if (
+          roleErr?.code === 'account-disabled' || roleErr?.message === 'account-disabled'
+          || roleErr?.code === 'account-pending' || roleErr?.message === 'account-pending'
+        ) {
           set({ needsRelogin: true, dbReady: false, dbMode: 'local' });
           throw roleErr;
         }

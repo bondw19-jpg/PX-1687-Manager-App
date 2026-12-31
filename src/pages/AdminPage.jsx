@@ -659,7 +659,7 @@ function UserManagement({ onToast }) {
     setSaving(uid);
     try {
       await updateMemberStatus(uid, !currentlyDisabled);
-      onToast(currentlyDisabled ? 'User re-enabled.' : 'User disabled — they cannot log in.', 'success');
+      onToast(currentlyDisabled ? 'User approved / re-enabled.' : 'User disabled — they cannot log in.', 'success');
     } catch (e) {
       onToast('Failed: ' + e.message, 'error');
     }
@@ -768,7 +768,8 @@ function UserManagement({ onToast }) {
             const online = isOnline(u);
             const isMe = u.uid === adminUser?.uid;
             const isAdmin = isAdminUser(u);
-            const disabled = !!u.disabled;
+            const pending = u.status === 'pending';
+            const disabled = !!u.disabled && !pending;
             const initial = (u.name || u.email || '?')[0].toUpperCase();
             const currentRole = editRole[u.uid] ?? normalizeRole(u.role, u.email);
             const rm = roleMeta(currentRole, u.email);
@@ -806,6 +807,7 @@ function UserManagement({ onToast }) {
                       <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${isAdmin ? 'bg-red-100 text-red-700' : 'bg-blue-50 text-blue-700'}`}>
                         {getRoleShortLabel(currentRole, u.email)}
                       </span>
+                      {pending && <span className="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full font-bold">PENDING</span>}
                       {disabled && <span className="text-[10px] bg-gray-200 text-gray-500 px-1.5 py-0.5 rounded-full font-bold">DISABLED</span>}
                     </div>
                     <div className="text-xs text-gray-400 truncate">{u.email || u.uid}</div>
@@ -849,16 +851,16 @@ function UserManagement({ onToast }) {
 
                     {!isMe && (
                       <button
-                        onClick={() => toggleDisabled(u.uid, disabled)}
+                        onClick={() => toggleDisabled(u.uid, pending ? true : disabled)}
                         disabled={isSaving}
                         className={`flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg border shrink-0 ${
-                          disabled
+                          pending || disabled
                             ? 'bg-green-50 border-green-200 text-green-700'
                             : 'bg-yellow-50 border-yellow-200 text-yellow-700'
                         }`}
                       >
-                        {disabled ? <UserCheck size={12} /> : <Ban size={12} />}
-                        {disabled ? 'Enable' : 'Disable'}
+                        {pending || disabled ? <UserCheck size={12} /> : <Ban size={12} />}
+                        {pending ? 'Approve' : disabled ? 'Enable' : 'Disable'}
                       </button>
                     )}
 

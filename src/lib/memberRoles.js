@@ -19,6 +19,20 @@ function authUserToBaseProfile(authUser, fallback = {}) {
   });
 }
 
+function accessError(code, message) {
+  const err = new Error(message || code);
+  err.code = code;
+  return err;
+}
+
+export function isPendingMember(profile) {
+  return profile?.status === 'pending';
+}
+
+export function isDisabledMember(profile) {
+  return profile?.disabled === true || profile?.status === 'disabled';
+}
+
 export async function loadOrCreateMemberProfile(authUser, fallback = {}) {
   if (!authUser?.uid || authUser.uid === 'demo_user') {
     return authUserToBaseProfile(authUser, fallback);
@@ -28,6 +42,7 @@ export async function loadOrCreateMemberProfile(authUser, fallback = {}) {
   const ref = memberRef(db, authUser.uid);
   const snap = await getDoc(ref);
   const baseProfile = authUserToBaseProfile(authUser, fallback);
+  const isBootstrapAdmin = String(authUser.email || '').toLowerCase() === ADMIN_EMAIL;
   let profile;
 
   if (snap.exists()) {
@@ -39,26 +54,49 @@ export async function loadOrCreateMemberProfile(authUser, fallback = {}) {
       name: snap.data().name || authUser.displayName || baseProfile.name,
       lastLoginAt: new Date().toISOString(),
     });
-  } else {
+  } else if (isBootstrapAdmin) {
+    // Bond can create his own admin member record if it is missing.
     profile = normalizeUserProfile({
       ...baseProfile,
-      role: normalizeRole(baseProfile.role || ROLE_KEYS.MANAGER, baseProfile.email),
+      role: ROLE_KEYS.ADMIN,
+      status: 'active',
+      disabled: false,
       createdAt: new Date().toISOString(),
       lastLoginAt: new Date().toISOString(),
     });
+  } else {
+    // New sign-ups may only request access. An admin must approve them.
+    const pendingProfile = {
+      uid: authUser.uid,
+      email: authUser.email || baseProfile.email,
+      name: fallback.name || authUser.displayName || baseProfile.name,
+      role: ROLE_KEYS.MANAGER,
+      roleLabel: 'Manager',
+      storeId: STORE_ID,
+      status: 'pending',
+      disabled: true,
+      createdAt: new Date().toISOString(),
+      lastLoginAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      updatedAtServer: serverTimestamp(),
+    };
+    await setDoc(ref, pendingProfile, { merge: true });
+    throw accessError('account-pending', 'account-pending');
   }
 
-  if (profile.disabled === true || profile.status === 'disabled') {
-    const err = new Error('account-disabled');
-    err.code = 'account-disabled';
-    throw err;
+  if (isDisabledMember(profile) && !isPendingMember(profile)) {
+    throw accessError('account-disabled', 'account-disabled');
+  }
+
+  if (isPendingMember(profile)) {
+    throw accessError('account-pending', 'account-pending');
   }
 
   const writableProfile = {
     uid: profile.uid,
     email: profile.email,
     name: profile.name,
-    role: normalizeRole(profile.role, profile.email),
+    role: isBootstrapAdmin ? ROLE_KEYS.ADMIN : normalizeRole(profile.role, profile.email),
     roleLabel: profile.roleLabel,
     storeId: STORE_ID,
     status: profile.status || 'active',
@@ -119,17 +157,26 @@ export async function updateMemberStatus(uid, disabled, updatedBy = null) {
 
 export async function syncMemberFromPresence(uid, presenceData = {}) {
   const { db } = await getFirebaseModules();
-  const profile = normalizeUserProfile({ uid, ...presenceData });
+  const existing = await getDoc(memberRef(db, uid));
+  if (existing.exists()) return normalizeUserProfile({ uid, ...existing.data() });
+
+  const email = presenceData.email || '';
+  const isBootstrapAdmin = String(email).toLowerCase() === ADMIN_EMAIL;
+  const role = isBootstrapAdmin ? ROLE_KEYS.ADMIN : ROLE_KEYS.MANAGER;
+  const profile = normalizeUserProfile({ uid, ...presenceData, role, email });
   if (!profile?.uid) return null;
+
+  // Presence-only accounts are imported as pending. An admin must approve them
+  // before they can read or write store data.
   await setDoc(memberRef(db, uid), {
     uid: profile.uid,
     email: profile.email || '',
     name: profile.name || profile.email?.split('@')[0] || 'Unknown User',
-    role: normalizeRole(profile.role, profile.email),
+    role,
     roleLabel: profile.roleLabel,
     storeId: STORE_ID,
-    status: presenceData.status || (presenceData.disabled ? 'disabled' : 'active'),
-    disabled: presenceData.disabled === true,
+    status: isBootstrapAdmin ? 'active' : 'pending',
+    disabled: isBootstrapAdmin ? false : true,
     migratedFromPresence: true,
     updatedAt: new Date().toISOString(),
     updatedAtServer: serverTimestamp(),
