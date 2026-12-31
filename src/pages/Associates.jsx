@@ -509,7 +509,7 @@ export default function Associates() {
                     return (
                       <p className={`flex items-center gap-1 text-[10px] font-bold mt-1 px-1.5 py-0.5 rounded-full border w-fit ${pointsColor(pts)}`}>
                         <Shield size={9} /> {pointsEmoji(pts)} {pts} pt{pts !== 1 ? 's' : ''} · {standing.label} · {cnt} incident{cnt !== 1 ? 's' : ''} (180 days)
-                        {atRisk ? ' · At risk' : coaching ? ' · Coaching' : ''}
+                        {atRisk ? ' · At risk' : ''}
                       </p>
                     );
                   })()}
