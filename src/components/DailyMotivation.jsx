@@ -1,23 +1,13 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Sparkles, RefreshCw } from 'lucide-react';
+import { DAILY_MOTIVATION_QUOTES, getDailyQuoteIndex } from '../lib/dailyMotivationQuotes';
 
 const ROTATE_INTERVAL_MS = 30_000;
-
-const FALLBACK_QUOTES = [
-  { quote: "Every great shift starts with a great attitude. Lead with energy and your team will follow.", author: "— The Panda Way" },
-  { quote: "Serve every guest like they're the first guest of the day — that's the Panda difference.", author: "— Panda Wisdom" },
-  { quote: "Great operations don't happen by accident. They happen because great leaders show up ready.", author: "— Panda Leadership" },
-  { quote: "Your energy sets the tone. Make it a shift everyone remembers for the right reasons.", author: "— The Panda Spirit" },
-  { quote: "When you take care of your team, your team takes care of the guests. That's the Panda way.", author: "— Panda Values" },
-  { quote: "Consistency is the foundation of excellence. Show up the same way every single shift.", author: "— Panda Excellence" },
-  { quote: "A good leader doesn't just manage — they inspire. Be the reason your team gives their best.", author: "— Panda Leadership" },
-  { quote: "Every challenge is a chance to grow. The best managers turn hard shifts into great lessons.", author: "— Panda Growth" },
-  { quote: "Smile first, lead second. Your team mirrors what you bring to the floor.", author: "— The Panda Spirit" },
-  { quote: "Excellence is never an accident — it's the result of high intention and smart effort.", author: "— Panda Excellence" },
-];
+const QUOTES = DAILY_MOTIVATION_QUOTES;
+const QUOTE_COUNT = QUOTES.length;
 
 export default function DailyMotivation() {
-  const [index, setIndex] = useState(() => new Date().getDay() % FALLBACK_QUOTES.length);
+  const [index, setIndex] = useState(() => getDailyQuoteIndex());
   const [visible, setVisible] = useState(true);
   const [spinning, setSpinning] = useState(false);
   const timerRef = useRef(null);
@@ -34,7 +24,7 @@ export default function DailyMotivation() {
     clearInterval(timerRef.current);
     timerRef.current = setInterval(() => {
       setIndex(prev => {
-        const next = (prev + 1) % FALLBACK_QUOTES.length;
+        const next = (prev + 1) % QUOTE_COUNT;
         rotateToIndex(next);
         return prev;
       });
@@ -48,13 +38,13 @@ export default function DailyMotivation() {
 
   const handleRefresh = () => {
     setSpinning(true);
-    const next = (index + 1) % FALLBACK_QUOTES.length;
+    const next = (index + 1) % QUOTE_COUNT;
     rotateToIndex(next);
     startTimer();
     setTimeout(() => setSpinning(false), 500);
   };
 
-  const quote = FALLBACK_QUOTES[index];
+  const quote = QUOTES[index] || QUOTES[0];
 
   return (
     <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
