@@ -42,6 +42,8 @@ const BASE_CSS = `
     color: #111;
     background: #fff;
     padding: 0;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
   /* ── Page wrapper ── */
