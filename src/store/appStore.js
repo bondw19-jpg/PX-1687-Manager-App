@@ -35,6 +35,20 @@ import {
   makeRestorePatch,
   makeSoftDeletePatch,
 } from '../lib/softDelete';
+import {
+  REAL_BACKUP_KEY,
+  REAL_STORAGE_KEY,
+  clearDemoStorage,
+  cloudAccessBlocked,
+  createIsolatedStorage,
+  endDemoSession,
+  isDemoSession,
+  readJson,
+  startDemoSession,
+  localStore,
+  DEMO_STORAGE_KEY,
+} from '../lib/demoMode';
+import { buildDemoSeed, DEMO_USER } from '../lib/demoSeed';
 
 // Returns only the first name (first word) from a full name string
 function firstName(str) {
@@ -47,11 +61,12 @@ function firstName(str) {
 // ─────────────────────────────────────────────────────────────────────────────
 (function recoverStorageIfNeeded() {
   try {
-    if (!localStorage.getItem('panda-manager-storage')) {
-      const backup = localStorage.getItem('panda-manager-backup');
+    if (isDemoSession()) return;
+    if (!localStorage.getItem(REAL_STORAGE_KEY)) {
+      const backup = localStorage.getItem(REAL_BACKUP_KEY);
       if (backup) {
         console.log('[PandaStore] 🔄 Restoring from backup...');
-        localStorage.setItem('panda-manager-storage', backup);
+        localStorage.setItem(REAL_STORAGE_KEY, backup);
       }
     }
   } catch {}
@@ -61,26 +76,7 @@ function firstName(str) {
 // SAFE STORAGE: writes to both primary key and a rolling backup key
 // ─────────────────────────────────────────────────────────────────────────────
 function createBackupStorage() {
-  return {
-    getItem: (name) => {
-      try {
-        const raw = localStorage.getItem(name);
-        return raw ? JSON.parse(raw) : null;
-      } catch { return null; }
-    },
-    setItem: (name, value) => {
-      try {
-        const s = JSON.stringify(value);
-        localStorage.setItem(name, s);
-        localStorage.setItem('panda-manager-backup', s); // rolling backup
-      } catch (e) {
-        console.warn('[PandaStore] Storage quota warning:', e?.message);
-      }
-    },
-    removeItem: (name) => {
-      try { localStorage.removeItem(name); } catch {}
-    },
-  };
+  return createIsolatedStorage();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -133,19 +129,19 @@ export const useAppStore = create(
       // The dynamic import is cached by the browser after the first call.
       // Shared collection helpers (stores/store_1687/…)
       const fsWrite = (coll, id, data) => {
-        if (get().dbMode !== 'firestore') return;
+        if (cloudAccessBlocked() || get().dbMode !== 'firestore') return;
         import('../lib/firestoreSync')
           .then(({ fsSetItem }) => fsSetItem(coll, id, data))
           .catch(() => {});
       };
       const fsUpdate = (coll, id, data) => {
-        if (get().dbMode !== 'firestore') return;
+        if (cloudAccessBlocked() || get().dbMode !== 'firestore') return;
         import('../lib/firestoreSync')
           .then(({ fsUpdateItem }) => fsUpdateItem(coll, id, data))
           .catch(() => {});
       };
       const fsDel = (coll, id) => {
-        if (get().dbMode !== 'firestore') return;
+        if (cloudAccessBlocked() || get().dbMode !== 'firestore') return;
         import('../lib/firestoreSync')
           .then(({ fsDeleteItem }) => fsDeleteItem(coll, id))
           .catch(() => {});
@@ -168,6 +164,7 @@ export const useAppStore = create(
         return { uid, email: user?.email || null };
       };
       const fsWritePrivate = (coll, id, data) => {
+        if (cloudAccessBlocked()) return;
         const owner = getPrivateOwner();
         if (!owner) return;
         const payload = { ...data, ownerUid: owner.uid, ownerEmail: owner.email };
@@ -176,6 +173,7 @@ export const useAppStore = create(
           .catch(() => {});
       };
       const fsUpdatePrivate = (coll, id, data) => {
+        if (cloudAccessBlocked()) return;
         const owner = getPrivateOwner();
         if (!owner) return;
         const payload = { ...data, ownerUid: owner.uid, ownerEmail: owner.email };
@@ -184,7 +182,7 @@ export const useAppStore = create(
           .catch(() => {});
       };
       const fsDelPrivate = (coll, id) => {
-        if (!isRealUser()) return;
+        if (cloudAccessBlocked() || !isRealUser()) return;
         const uid = get().user.uid;
         import('../lib/firestoreSync')
           .then(({ fsDeletePrivateItem }) => fsDeletePrivateItem(coll, id, uid))
@@ -194,7 +192,7 @@ export const useAppStore = create(
       const saveWorkFileState = (associateId, fileData) => {
         if (!associateId) return;
         set(s => ({ workFiles: { ...s.workFiles, [associateId]: fileData } }));
-        if (get().dbMode === 'firestore') {
+        if (!cloudAccessBlocked() && get().dbMode === 'firestore') {
           import('../lib/firestoreSync')
             .then(({ fsSaveWorkFile }) => fsSaveWorkFile(associateId, fileData))
             .catch(() => {});
@@ -542,7 +540,7 @@ export const useAppStore = create(
             const existing    = get().workFiles[doc.associateId] || { rows: [] };
             const updatedFile = { ...existing, rows: [...(existing.rows || []), newRow], savedAt: new Date().toISOString() };
             set(s => ({ workFiles: { ...s.workFiles, [doc.associateId]: updatedFile } }));
-            if (get().dbMode === 'firestore') {
+            if (!cloudAccessBlocked() && get().dbMode === 'firestore') {
               import('../lib/firestoreSync')
                 .then(({ fsSaveWorkFile }) => fsSaveWorkFile(doc.associateId, updatedFile))
                 .catch(() => {});
@@ -1142,6 +1140,7 @@ export const useAppStore = create(
         return { ok: true };
       },
       convertLegacyUniformRecords: () => {
+        if (cloudAccessBlocked() || isDemoSession()) return { error: 'Not available in demo.' };
         const view = currentUniformView();
         view.stock.forEach(line => persistStockLine(line, view.locations));
         return { ok: true, converted: view.stock.length };
@@ -1243,6 +1242,7 @@ export const useAppStore = create(
         if (collMap[kind]) restoreShared(kind, collMap[kind], id);
       },
       permanentlyDelete: (kind, id, extra = {}) => {
+        if (cloudAccessBlocked() || isDemoSession()) return;
         if (kind === 'workFileRow') {
           get().permanentlyDeleteWorkFileRow(extra.associateId, id);
           return;
@@ -1300,7 +1300,50 @@ export const useAppStore = create(
       dbConnecting: false,  // true while the initial Firestore handshake is in progress
       needsRelogin: false,  // true if Firebase session expired (PWA needs re-login)
 
+      enterDemoMode: () => {
+        if (cloudAccessBlocked()) {
+          const existing = readJson(localStore(), DEMO_STORAGE_KEY);
+          if (existing?.state?.user?.uid === 'demo_user') return { ok: true };
+        }
+        startDemoSession();
+        import('../lib/firestoreSync')
+          .then(({ disconnectFirestore }) => disconnectFirestore(set))
+          .catch(() => {});
+        const saved = readJson(localStore(), DEMO_STORAGE_KEY);
+        const savedState = saved?.state ?? saved;
+        if (savedState?.user?.uid === 'demo_user' && Array.isArray(savedState.associates)) {
+          set({
+            ...buildDemoSeed(),
+            ...savedState,
+            user: DEMO_USER,
+            dbReady: false,
+            dbMode: 'local',
+            dbConnecting: false,
+          });
+        } else {
+          set(buildDemoSeed());
+        }
+        return { ok: true };
+      },
+      exitDemoMode: async () => {
+        clearDemoStorage();
+        endDemoSession();
+        try {
+          await useAppStore.persist.rehydrate();
+        } catch {}
+        const restored = useAppStore.getState();
+        if (restored.user?.uid === 'demo_user') {
+          set({ user: null, myNotes: [], myEvents: [], dbReady: false, dbMode: 'local' });
+        } else {
+          set({ dbReady: false, dbMode: 'local', dbConnecting: false });
+        }
+      },
+
       connectFirestore: async () => {
+        if (cloudAccessBlocked() || get().user?.uid === 'demo_user') {
+          set({ dbReady: false, dbMode: 'local', dbConnecting: false });
+          return;
+        }
         // Guard: don't start a second connection attempt while one is running
         if (get().dbConnecting) return;
         set({ dbConnecting: true, needsRelogin: false });
@@ -1386,7 +1429,11 @@ export const useAppStore = create(
       merge: (persisted, current) => ({
         ...current,
         ...persisted,
-        user: persisted?.user ? normalizeUserProfile(persisted.user, current.user) : current.user,
+        user: (() => {
+          const raw = persisted?.user ? normalizeUserProfile(persisted.user, current.user) : current.user;
+          if (!isDemoSession() && raw?.uid === 'demo_user') return null;
+          return raw;
+        })(),
         associates:    Array.isArray(persisted?.associates)    ? persisted.associates    : current.associates,
         callIns:       Array.isArray(persisted?.callIns)       ? persisted.callIns       : current.callIns,
         teamEvents:    Array.isArray(persisted?.teamEvents)    ? persisted.teamEvents    : current.teamEvents,
@@ -1408,7 +1455,8 @@ export const useAppStore = create(
         workFiles:        (persisted?.workFiles  && typeof persisted.workFiles  === 'object') ? persisted.workFiles  : current.workFiles,
         customChecklists: Array.isArray(persisted?.customChecklists) ? persisted.customChecklists : current.customChecklists,
         dailyPlans: (persisted?.dailyPlans && typeof persisted.dailyPlans === 'object') ? persisted.dailyPlans : current.dailyPlans,
-        myNotes: persisted?.user?.uid === 'demo_user' && Array.isArray(persisted?.myNotes) ? persisted.myNotes : current.myNotes,
+        myNotes: isDemoSession() && Array.isArray(persisted?.myNotes) ? persisted.myNotes : current.myNotes,
+        myEvents: isDemoSession() && Array.isArray(persisted?.myEvents) ? persisted.myEvents : current.myEvents,
       }),
       partialize: (state) => {
         // Strip base64 dataUrl from note attachments before writing to
@@ -1452,7 +1500,7 @@ export const useAppStore = create(
           contacts:      state.contacts,
           announcements: state.announcements,
           dailyPlans:    state.dailyPlans,
-          ...(state.user?.uid === 'demo_user' ? { myNotes: stripDataUrls(state.myNotes) } : {}),
+          ...(isDemoSession() ? { myNotes: stripDataUrls(state.myNotes), myEvents: state.myEvents } : {}),
         };
       },
     }

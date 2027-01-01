@@ -1,5 +1,6 @@
 import { serverTimestamp, doc, getDoc, setDoc, updateDoc, collection, onSnapshot } from 'firebase/firestore';
 import { getFirebaseModules } from './firebase';
+import { cloudAccessBlocked } from './demoMode';
 import { ADMIN_EMAIL, STORE_ID, ROLE_KEYS, normalizeRole, normalizeUserProfile } from './roles';
 
 const memberRef = (db, uid) => doc(db, 'stores', STORE_ID, 'members', uid);
@@ -34,7 +35,7 @@ export function isDisabledMember(profile) {
 }
 
 export async function loadOrCreateMemberProfile(authUser, fallback = {}) {
-  if (!authUser?.uid || authUser.uid === 'demo_user') {
+  if (cloudAccessBlocked() || !authUser?.uid || authUser.uid === 'demo_user') {
     return authUserToBaseProfile(authUser, fallback);
   }
 
@@ -129,6 +130,7 @@ export async function loadOrCreateMemberProfile(authUser, fallback = {}) {
 }
 
 export async function updateMemberRole(uid, role, updatedBy = null) {
+  if (cloudAccessBlocked()) return;
   const { db } = await getFirebaseModules();
   const normalizedRole = normalizeRole(role);
   const update = {
@@ -143,6 +145,7 @@ export async function updateMemberRole(uid, role, updatedBy = null) {
 }
 
 export async function updateMemberStatus(uid, disabled, updatedBy = null) {
+  if (cloudAccessBlocked()) return;
   const { db } = await getFirebaseModules();
   const update = {
     disabled: disabled === true,
@@ -156,6 +159,7 @@ export async function updateMemberStatus(uid, disabled, updatedBy = null) {
 }
 
 export async function syncMemberFromPresence(uid, presenceData = {}) {
+  if (cloudAccessBlocked()) return null;
   const { db } = await getFirebaseModules();
   const existing = await getDoc(memberRef(db, uid));
   if (existing.exists()) return normalizeUserProfile({ uid, ...existing.data() });
@@ -185,6 +189,7 @@ export async function syncMemberFromPresence(uid, presenceData = {}) {
 }
 
 export async function subscribeMembers(callback, onError) {
+  if (cloudAccessBlocked()) return () => {};
   const { db } = await getFirebaseModules();
   return onSnapshot(collection(db, 'stores', STORE_ID, 'members'), snap => {
     callback(snap.docs.map(d => normalizeUserProfile({ uid: d.id, ...d.data() })));

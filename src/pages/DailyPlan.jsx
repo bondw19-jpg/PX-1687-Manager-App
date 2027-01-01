@@ -10,6 +10,7 @@ import { FIVE_POINTS, getActionsForDate, toDateString, fromDateString } from '..
 import { computeDayCompletion, mergeDailyPlanDay } from '../lib/dailyPlanCompletion';
 import { openPrintWindow } from '../lib/printReport';
 import { SkeletonList } from '../components/Skeleton';
+import { cloudAccessBlocked } from '../lib/demoMode';
 
 const STORE_ID = 'store_1687';
 
@@ -27,6 +28,10 @@ function canCheck(user) {
  * onData is called with the raw Firestore data (or null if doc doesn't exist).
  */
 async function subscribeDailyPlan(date, onData) {
+  if (cloudAccessBlocked()) {
+    onData(null);
+    return () => {};
+  }
   try {
     const { getFirebaseModules } = await import('../lib/firebase');
     const { db } = await getFirebaseModules();
@@ -56,6 +61,7 @@ function buildNestedObject(path, value) {
 }
 
 async function saveDailyPlanField(date, fieldPath, value) {
+  if (cloudAccessBlocked()) return;
   try {
     const { getFirebaseModules } = await import('../lib/firebase');
     const { db } = await getFirebaseModules();
@@ -289,6 +295,7 @@ async function fetchHistoryRange(days = 30) {
     dates.push(toDateString(d));
   }
 
+  if (cloudAccessBlocked()) return { dates, byDate: {} };
   try {
     const { getFirebaseModules } = await import('../lib/firebase');
     const { db } = await getFirebaseModules();

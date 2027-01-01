@@ -123,6 +123,7 @@ export default function SideDrawer({ isOpen, onClose }) {
               {section.items.map(item => {
                 // Hide admin-only items for non-admin users
                 if (item.adminOnly && !isAdmin) return null;
+                if (user?.uid === 'demo_user' && (item.path === '/admin' || item.path === '/backup')) return null;
                 // Hide restricted items for shift leads
                 if (isShiftLead && !canAccessPath(user, item.path)) return null;
                 const Icon     = item.icon;

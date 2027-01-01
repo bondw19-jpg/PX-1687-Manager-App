@@ -497,14 +497,16 @@ export default function Settings() {
               </div>
             </div>
           )}
-          <Row
-            icon={RefreshCw}
-            iconColor="text-gray-400"
-            label="Backup & Restore"
-            value="Export or import your data"
-            onClick={() => navigate('/backup')}
-            last
-          />
+          {user?.uid !== 'demo_user' && (
+            <Row
+              icon={RefreshCw}
+              iconColor="text-gray-400"
+              label="Backup & Restore"
+              value="Export or import your data"
+              onClick={() => navigate('/backup')}
+              last
+            />
+          )}
         </Card>
 
         {/* DANGER ZONE */}
@@ -521,8 +523,8 @@ export default function Settings() {
           )}
           <Row
             icon={LogOut}
-            label="Sign Out"
-            onClick={handleSignOut}
+            label={user?.uid === 'demo_user' ? 'Exit demo' : 'Sign Out'}
+            onClick={user?.uid === 'demo_user' ? async () => { await useAppStore.getState().exitDemoMode(); navigate('/login'); } : handleSignOut}
             danger
             last
           />

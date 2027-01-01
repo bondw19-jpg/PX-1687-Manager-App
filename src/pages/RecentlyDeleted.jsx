@@ -138,7 +138,7 @@ export default function RecentlyDeleted() {
           </div>
         ) : rows.map(row => {
           const age = daysSinceDeleted(row.item);
-          const showPermanent = isAdmin && canPermanentlyDelete(row.item);
+          const showPermanent = isAdmin && user?.uid !== 'demo_user' && canPermanentlyDelete(row.item);
           const key = `${row.kind}_${row.id}`;
           return (
             <div key={key} className="bg-white rounded-xl shadow-sm p-4 flex items-start gap-3">

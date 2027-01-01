@@ -10,6 +10,7 @@ export const SHIFT_LEAD_PATHS = new Set([
 ]);
 
 export function canAccessPath(user, path) {
+  if (user?.uid === 'demo_user' && (path === '/admin' || path === '/backup')) return false;
   const role = normalizeRole(user?.role, user?.email);
   if (role !== ROLE_KEYS.SHIFT_LEAD) return true;
   return SHIFT_LEAD_PATHS.has(path);
