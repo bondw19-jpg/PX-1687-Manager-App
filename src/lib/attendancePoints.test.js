@@ -11,6 +11,7 @@ import {
   getCallInDisplayLabel,
   isCalledInAbsence,
   isEmergencyDocumentationMissing,
+  getAssociateStanding,
   SUBTYPE_POINTS,
 } from './attendancePoints.js';
 import { formatLocalDate, parseLocalDate } from './localDate.js';
@@ -190,6 +191,33 @@ describe('emergency documentation', () => {
 describe('tardiness labels', () => {
   it('labels minor tardiness as 6–30 min late', () => {
     expect(getCallInDisplayLabel({ subtypeId: 'tardy_minor' })).toBe('Minor (6–30 min late)');
+  });
+});
+
+describe('associate 6-month standing', () => {
+  const asOf = '2026-12-31';
+  const assoc = 'a1';
+
+  it('returns effective points and the matching discipline level', () => {
+    const callIns = [
+      incident(assoc, daysAgo(10, asOf), 2),
+      incident(assoc, daysAgo(20, asOf), 2),
+    ];
+    const standing = getAssociateStanding(callIns, assoc, asOf);
+    expect(standing.points).toBe(4);
+    expect(standing.rawPoints).toBe(4);
+    expect(standing.discipline.label).toBe('First Written Warning');
+  });
+
+  it('does not treat a single incident as the associate standing', () => {
+    const callIns = [
+      incident(assoc, daysAgo(5, asOf), 1),
+      incident(assoc, daysAgo(8, asOf), 2),
+    ];
+    const standing = getAssociateStanding(callIns, assoc, asOf);
+    expect(standing.points).toBe(3);
+    expect(standing.discipline.label).toBe('Coaching');
+    expect(getDisciplineLevel(1).label).toBe('Good Standing');
   });
 });
 

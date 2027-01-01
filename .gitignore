@@ -5,3 +5,6 @@ node_modules/
 *.log
 .DS_Store
 .firebase/
+dist/
+firestore-debug.log
+ui-debug.log

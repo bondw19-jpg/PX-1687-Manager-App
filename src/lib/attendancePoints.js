@@ -255,6 +255,19 @@ export function getEffectivePoints(callIns, associateId, asOf) {
   return Math.max(0, Math.round((rawPts - recovery) * 10) / 10);
 }
 
+/**
+ * Current 6-month standing for one associate.
+ * Uses the same effective-points, recovery, and discipline helpers as the rest of the app.
+ * Does not change point values, wording, or thresholds.
+ */
+export function getAssociateStanding(callIns, associateId, asOf) {
+  const points = getEffectivePoints(callIns, associateId, asOf);
+  const rawPoints = getRawWindowPoints(callIns, associateId, asOf);
+  const streak = getCleanStreak(callIns, associateId, asOf);
+  const discipline = getDisciplineLevel(points);
+  return { points, rawPoints, streak, discipline };
+}
+
 export function getCleanStreak(callIns, associateId, asOf) {
   const recent = getWindowCallIns(callIns, associateId, asOf);
   if (recent.length === 0) return { days: ATTENDANCE_WINDOW_DAYS, recovery: 0, label: '180+ days clean ✅' };

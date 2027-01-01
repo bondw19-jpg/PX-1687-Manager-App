@@ -5,7 +5,6 @@ import { format } from 'date-fns';
 import Header from '../components/Header';
 import DesktopPageHeader from '../components/DesktopPageHeader';
 import { useAppStore } from '../store/appStore';
-import PreviewUpdateBanner from '../components/PreviewUpdateBanner';
 import ActivityFeed from '../components/ActivityFeed';
 import DailyMotivation from '../components/DailyMotivation';
 import {
@@ -19,8 +18,6 @@ import {
   isCalledInAbsence,
 } from '../lib/attendancePoints';
 import { todayLocalDate, currentLocalMonth } from '../lib/localDate';
-
-const PREVIEW_URL = 'https://4173-il9welzg75eglof37wb6r-ea026bf9.sandbox.novita.ai';
 
 // ── Color map matching CalendarPage ──────────────────────────────────────────
 const TYPE_COLORS = {
@@ -238,8 +235,6 @@ export default function Dashboard() {
     <div className="min-h-screen bg-background">
       <Header title="Dashboard" />
       <DesktopPageHeader title="Dashboard" />
-
-      <PreviewUpdateBanner previewUrl={PREVIEW_URL} />
 
       {/* Cloud Sync Status Banner */}
       {dbReady && dbMode === 'firestore' ? (

@@ -7,6 +7,7 @@ import { loadOrCreateMemberProfile } from './lib/memberRoles';
 import { canAccessPath, SHIFT_LEAD_FIRST_PATH } from './lib/permissions';
 import { isShiftLeadUser } from './lib/roles';
 import PWAUpdatePrompt from './components/PWAUpdatePrompt';
+import { APP_VERSION } from './lib/appVersion';
 import ToastHost from './components/ToastHost';
 import ConfirmHost from './components/ConfirmHost';
 
@@ -123,7 +124,7 @@ function AutoCloudSnapshot() {
       try {
         const { maybeWriteDailySnapshot } = await import('./lib/firestoreSync');
         await maybeWriteDailySnapshot(useAppStore.getState(), {
-          appVersion: '2.1.2',
+          appVersion: APP_VERSION,
           createdBy: { uid: user.uid, name: user.name || user.email || '' },
         });
       } catch (e) {
@@ -288,8 +289,8 @@ export default function App() {
             </>
           )}
         </AuthSessionGate>
+        <PWAUpdatePrompt />
       </BrowserRouter>
-      <PWAUpdatePrompt />
       <ToastHost />
       <ConfirmHost />
     </ErrorBoundary>

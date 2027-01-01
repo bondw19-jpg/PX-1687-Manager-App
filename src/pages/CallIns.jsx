@@ -19,6 +19,7 @@ import {
   pointsEmoji,
   getWindowCallIns,
   getRawWindowPoints,
+  getAssociateStanding,
   getCallInDisplayLabel,
   isEmergencyDocumentationMissing,
   DISCIPLINE_LEVELS,
@@ -193,7 +194,7 @@ function LogCallInModal({ onClose, onSave, associates, callIns }) {
   const category   = PX_ATTENDANCE_POLICY.categories.find(c => c.id === form.categoryId) || firstCat;
   const subtype    = category.subtypes.find(s => s.id === form.subtypeId) || category.subtypes[0];
   const pointValue = subtype.points;
-  const discipline = getDisciplineLevel(pointValue);
+  const standing   = form.associateId ? getAssociateStanding(callIns, form.associateId) : null;
   const isProtected = category.id === 'protected' || category.id === 'emergency';
 
   const handleCatChange = (catId) => {
@@ -348,19 +349,30 @@ function LogCallInModal({ onClose, onSave, associates, callIns }) {
             </div>
           </div>
 
+          {/* Current 6-month standing for the selected associate */}
+          {standing && (
+            <div className={`rounded-xl px-3 py-2.5 text-xs font-medium flex items-start gap-2 border ${standing.discipline.color} ${standing.discipline.bg} ${standing.discipline.border}`}>
+              <Shield size={14} className="mt-0.5 flex-shrink-0" />
+              <div>
+                <p><strong>Current 6-month standing:</strong> {standing.points} pt{standing.points !== 1 ? 's' : ''}</p>
+                <p className="mt-0.5 opacity-80">{standing.discipline.emoji} {standing.discipline.label} — {standing.discipline.action}</p>
+                {standing.streak?.label && (
+                  <p className="mt-0.5 opacity-80">{standing.streak.label}</p>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Point impact callout */}
           <div className={`rounded-xl px-3 py-2.5 text-xs font-medium flex items-start gap-2 border ${
-            isProtected ? 'text-green-700 bg-green-50 border-green-200' : `${discipline.color} ${discipline.bg} ${discipline.border}`
+            isProtected ? 'text-green-700 bg-green-50 border-green-200' : 'text-gray-700 bg-gray-50 border-gray-200'
           }`}>
             <Shield size={14} className="mt-0.5 flex-shrink-0" />
             <div>
               {isProtected ? (
                 <p><strong>0 points</strong> — Protected/emergency category. No points assessed.</p>
               ) : (
-                <>
-                  <p><strong>+{pointValue} point{pointValue !== 1 ? 's' : ''}</strong> added to 6-month rolling total</p>
-                  <p className="mt-0.5 opacity-80">{discipline.emoji} Discipline level: {discipline.label} — {discipline.action}</p>
-                </>
+                <p><strong>+{pointValue} point{pointValue !== 1 ? 's' : ''}</strong> added to 6-month rolling total</p>
               )}
             </div>
           </div>
@@ -486,7 +498,7 @@ function CallInDetailModal({ callIn, onClose, onDelete, associates, allCallIns }
   const category = getCallInCategory(callIn);
   const subtype  = callIn.subtypeId ? SUBTYPE_MAP[callIn.subtypeId] : null;
   const pts      = getCallInPoints(callIn);
-  const discipline = getDisciplineLevel(pts);
+  const standing = callIn.associateId ? getAssociateStanding(allCallIns, callIn.associateId) : null;
   const isProtected = category?.id === 'protected' || category?.id === 'emergency';
 
   // Badge props — fall back to legacy type display
@@ -636,21 +648,32 @@ function CallInDetailModal({ callIn, onClose, onDelete, associates, allCallIns }
             )}
           </div>
 
-          {/* Discipline level callout */}
+          {/* Current 6-month standing — not just this incident's points */}
+          {standing && (
+            <div className={`rounded-xl px-3 py-2.5 text-xs font-medium flex items-start gap-2 border ${standing.discipline.color} ${standing.discipline.bg} ${standing.discipline.border}`}>
+              <Shield size={14} className="mt-0.5 flex-shrink-0" />
+              <div>
+                <p><strong>Current 6-month standing:</strong> {standing.points} pt{standing.points !== 1 ? 's' : ''}</p>
+                <p className="mt-0.5 opacity-80">
+                  {standing.discipline.emoji} <strong>{standing.discipline.label}</strong> — {standing.discipline.action}
+                </p>
+                {standing.streak?.label && (
+                  <p className="mt-0.5 opacity-80">{standing.streak.label}</p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* This incident's points */}
           <div className={`rounded-xl px-3 py-2.5 text-xs font-medium flex items-start gap-2 border ${
-            isProtected ? 'text-green-700 bg-green-50 border-green-200' : `${discipline.color} ${discipline.bg} ${discipline.border}`
+            isProtected ? 'text-green-700 bg-green-50 border-green-200' : 'text-gray-700 bg-gray-50 border-gray-200'
           }`}>
             <Shield size={14} className="mt-0.5 flex-shrink-0" />
             <div>
               {isProtected ? (
                 <p>Protected absence — <strong>0 points</strong> assessed. Documentation on file.</p>
               ) : (
-                <>
-                  <p>+{pts} point{pts !== 1 ? 's' : ''} counted toward 6-month rolling total</p>
-                  <p className="mt-0.5 opacity-80">
-                    {discipline.emoji} <strong>{discipline.label}</strong> — {discipline.action}
-                  </p>
-                </>
+                <p>+{pts} point{pts !== 1 ? 's' : ''} counted toward 6-month rolling total</p>
               )}
             </div>
           </div>
@@ -688,7 +711,6 @@ function CallInCard({ callIn, onDelete, associates, allCallIns }) {
   const category  = getCallInCategory(callIn);
   const subtype   = callIn.subtypeId ? SUBTYPE_MAP[callIn.subtypeId] : null;
   const pts       = getCallInPoints(callIn);
-  const discipline = getDisciplineLevel(pts);
   const isProtected = category?.id === 'protected' || category?.id === 'emergency';
 
   const badgeBg  = category?.badge || 'bg-gray-100 text-gray-700';
@@ -1042,9 +1064,22 @@ export default function CallIns() {
   const [monthFilter, setMonthFilter] = useState('All Months');
   const [yearFilter,  setYearFilter]  = useState(String(new Date().getFullYear()));
   const [typeFilter,  setTypeFilter]  = useState('All Types');
+  const [policyOpen, setPolicyOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : false
+  );
+
+  const filtered = callIns.filter(c => {
+    const matchSearch = c.associateName?.toLowerCase().includes(search.toLowerCase()) || c.date?.includes(search);
+    const matchMonth  = monthFilter === 'All Months' ||
+      dateMatchesMonthYear(c.date, MONTHS.indexOf(monthFilter), yearFilter);
+    const matchType   = typeFilter === 'All Types'
+      || c.categoryId === typeFilter
+      || c.type === typeFilter;
+    return matchSearch && matchMonth && matchType;
+  }).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 
   const handlePrint = () => {
-    const list = callIns.slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    const list = filtered.slice();
     const totalPts = list.reduce((s, c) => s + getCallInPoints(c), 0);
     const noShows  = list.filter(c => c.categoryId === 'absence' || c.type === 'No-Show').length;
     const tardies  = list.filter(c => c.categoryId === 'tardiness' || c.type === 'Late/Tardy').length;
@@ -1117,8 +1152,16 @@ export default function CallIns() {
           <div class="legend-item">🛡️ Protected absences = 0 points</div>
         </div>
       </div>`;
-    const printNow = new Date();
-    const printSubtitle = printNow.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    const filterBits = [];
+    if (monthFilter !== 'All Months') filterBits.push(`${monthFilter} ${yearFilter}`);
+    if (search.trim()) filterBits.push(`Search: ${search.trim()}`);
+    if (typeFilter !== 'All Types') {
+      const cat = PX_ATTENDANCE_POLICY.categories.find(c => c.id === typeFilter);
+      filterBits.push(cat ? cat.label : typeFilter);
+    }
+    const printSubtitle = filterBits.length > 0
+      ? filterBits.join(' · ')
+      : new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
     openPrintWindow({ title: 'Call-In & Attendance Report', subtitle: printSubtitle, html });
   };
 
@@ -1155,16 +1198,6 @@ export default function CallIns() {
   // All category ids for filter dropdown
   const allCategoryOptions = ['All Types', ...PX_ATTENDANCE_POLICY.categories.map(c => c.id)];
 
-  const filtered = callIns.filter(c => {
-    const matchSearch = c.associateName?.toLowerCase().includes(search.toLowerCase()) || c.date?.includes(search);
-    const matchMonth  = monthFilter === 'All Months' ||
-      dateMatchesMonthYear(c.date, MONTHS.indexOf(monthFilter), yearFilter);
-    const matchType   = typeFilter === 'All Types'
-      || c.categoryId === typeFilter
-      || c.type === typeFilter;
-    return matchSearch && matchMonth && matchType;
-  }).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-
   // Frequency chart
   const frequencyMap = {};
   callIns.forEach(c => { if (c.associateName) frequencyMap[c.associateName] = (frequencyMap[c.associateName] || 0) + 1; });
@@ -1179,181 +1212,184 @@ export default function CallIns() {
 
       <div className="desktop-page-content p-4 lg:p-0 space-y-4">
 
-        {/* Stats — 2-col mobile, 4-col desktop */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          {[
-            { label: 'Total Logged',  count: totalCallIns,     icon: '📵', bg: 'bg-red-50'     },
-            { label: 'This Month',    count: thisMonth,         icon: '📅', bg: 'bg-orange-50'  },
-            { label: 'Absences',      count: noShows,           icon: '🚫', bg: 'bg-red-50'     },
-            { label: 'Tardiness',     count: tardies,           icon: '⏰', bg: 'bg-yellow-50'  },
-          ].map(({ label, count, icon, bg }) => (
-            <div key={label} className={`${bg} rounded-xl p-3 flex items-center gap-3`}>
-              <div className="text-2xl">{icon}</div>
-              <div>
-                <div className="text-xl font-bold text-gray-800">{count}</div>
-                <div className="text-xs text-gray-500">{label}</div>
-              </div>
-            </div>
-          ))}
+        {/* Log attendance, search, and the list stay at the top for phone use */}
+        <button
+          onClick={() => setShowModal(true)}
+          className="w-full bg-primary text-white py-3 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 shadow-sm"
+        >
+          <Plus size={18} /> Log attendance
+        </button>
+
+        <div className="flex gap-2">
+          <div className="relative flex-1">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input
+              className="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm bg-white shadow-sm"
+              placeholder="Search by name or date..."
+              value={search} onChange={e => setSearch(e.target.value)}
+            />
+          </div>
+          <button
+            onClick={handlePrint}
+            className="flex items-center gap-1.5 px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 shadow-sm hover:bg-gray-50 flex-shrink-0"
+          >
+            <Printer size={14} /> Print
+          </button>
+        </div>
+        <div className="grid grid-cols-[1fr_84px] gap-2">
+          <select className="min-w-0 border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white shadow-sm"
+            value={monthFilter} onChange={e => setMonthFilter(e.target.value)}>
+            {MONTHS.map(m => <option key={m}>{m}</option>)}
+          </select>
+          <select className="min-w-0 border border-gray-200 rounded-xl px-2 py-2 text-sm bg-white shadow-sm"
+            value={yearFilter} onChange={e => setYearFilter(e.target.value)}
+            disabled={monthFilter === 'All Months'}>
+            {Array.from(new Set([
+              new Date().getFullYear(),
+              ...callIns.map(c => parseLocalDate(c.date)?.getFullYear()).filter(Boolean),
+            ])).sort((a, b) => b - a).map(y => (
+              <option key={y} value={String(y)}>{y}</option>
+            ))}
+          </select>
+          <select className="col-span-2 min-w-0 border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white shadow-sm"
+            value={typeFilter} onChange={e => setTypeFilter(e.target.value)}>
+            <option value="All Types">All Types</option>
+            {PX_ATTENDANCE_POLICY.categories.map(c => (
+              <option key={c.id} value={c.id}>{c.icon} {c.label}</option>
+            ))}
+          </select>
         </div>
 
-        {/* Insight strip */}
-        {callIns.length > 0 && (
-          <div className="grid grid-cols-2 gap-3">
-            <div className={`rounded-xl p-3 shadow-sm border text-center ${getDisciplineLevel(totalPtsThisMonth).bg} ${getDisciplineLevel(totalPtsThisMonth).border}`}>
-              <p className="text-xs text-gray-400 mb-0.5">Pts this month</p>
-              <p className={`text-xl font-bold ${getDisciplineLevel(totalPtsThisMonth).color}`}>
-                {totalPtsThisMonth}
-              </p>
-            </div>
-            <div className="bg-white rounded-xl p-3 shadow-sm border border-gray-100 text-center">
-              <p className="text-xs text-gray-400 mb-0.5">Peak absence day</p>
-              <p className="text-xl font-bold text-gray-700">
-                {worstDay?.[1] > 0 ? worstDay[0] : '—'}
-              </p>
-            </div>
+        {filtered.length === 0 ? (
+          <div className="bg-white rounded-xl shadow-sm p-8 flex flex-col items-center text-gray-400">
+            <PhoneMissed size={40} className="mb-3 text-gray-200" />
+            <p className="font-medium text-gray-500">No Records Found</p>
+            <p className="text-xs mt-1 mb-4">Tap "Log attendance" to record an attendance event</p>
+            <button onClick={() => setShowModal(true)}
+              className="bg-primary text-white px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2">
+              <PhoneMissed size={16} /> Log Attendance
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {filtered.map(c => (
+              <CallInCard key={c.id} callIn={c} onDelete={deleteCallIn} associates={associates} allCallIns={callIns} />
+            ))}
           </div>
         )}
 
-        {/* Per-associate attendance report picker */}
-        <AssociateReportPicker associates={associates} callIns={callIns} onPrint={handlePrintAssociate} />
-
-        {/* 6-month points leaderboard */}
-        <PointsLeaderboard callIns={callIns} associates={associates} onPrintAssociate={handlePrintAssociate} />
-
-        {/* Point values — same wording as the associate printout */}
-        <PointValuesBox />
-
-        {/* Discipline scale (collapsible) */}
-        <DisciplineLegend />
-
-        {/* Desktop: left=search+list, right=chart (sticky) */}
-        <div className="lg:grid lg:grid-cols-[1fr_380px] lg:gap-6 space-y-4 lg:space-y-0">
-          <div className="space-y-4">
-
-            {/* Search & Filters */}
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                <input
-                  className="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm bg-white shadow-sm"
-                  placeholder="Search by name or date..."
-                  value={search} onChange={e => setSearch(e.target.value)}
-                />
-              </div>
-              <button
-                onClick={handlePrint}
-                className="flex items-center gap-1.5 px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 shadow-sm hover:bg-gray-50 flex-shrink-0"
-              >
-                <Printer size={14} /> Print
-              </button>
+        {/* Stats, print picker, point values, and discipline scale live below the list */}
+        <div className="bg-white rounded-xl shadow-sm overflow-hidden">
+          <button
+            className="w-full flex items-center justify-between p-4 text-left"
+            onClick={() => setPolicyOpen(open => !open)}
+          >
+            <div className="flex items-center gap-2 font-semibold text-gray-800">
+              <Award size={18} className="text-primary" />
+              Policy & points
             </div>
-            <div className="flex gap-2">
-              <select className="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white shadow-sm"
-                value={monthFilter} onChange={e => setMonthFilter(e.target.value)}>
-                {MONTHS.map(m => <option key={m}>{m}</option>)}
-              </select>
-              <select className="w-[92px] border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white shadow-sm"
-                value={yearFilter} onChange={e => setYearFilter(e.target.value)}
-                disabled={monthFilter === 'All Months'}>
-                {Array.from(new Set([
-                  new Date().getFullYear(),
-                  ...callIns.map(c => parseLocalDate(c.date)?.getFullYear()).filter(Boolean),
-                ])).sort((a, b) => b - a).map(y => (
-                  <option key={y} value={String(y)}>{y}</option>
-                ))}
-              </select>
-              <select className="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white shadow-sm"
-                value={typeFilter} onChange={e => setTypeFilter(e.target.value)}>
-                <option value="All Types">All Types</option>
-                {PX_ATTENDANCE_POLICY.categories.map(c => (
-                  <option key={c.id} value={c.id}>{c.icon} {c.label}</option>
-                ))}
-              </select>
-            </div>
-
-            {/* Call-In list */}
-            {filtered.length === 0 ? (
-              <div className="bg-white rounded-xl shadow-sm p-8 flex flex-col items-center text-gray-400">
-                <PhoneMissed size={40} className="mb-3 text-gray-200" />
-                <p className="font-medium text-gray-500">No Records Found</p>
-                <p className="text-xs mt-1 mb-4">Tap "+ Log Attendance" to record an attendance event</p>
-                <button onClick={() => setShowModal(true)}
-                  className="bg-primary text-white px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2">
-                  <PhoneMissed size={16} /> Log Attendance
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {filtered.map(c => (
-                  <CallInCard key={c.id} callIn={c} onDelete={deleteCallIn} associates={associates} allCallIns={callIns} />
+            <ChevronDown size={16} className={`text-gray-400 transition-transform ${policyOpen ? 'rotate-180' : ''}`} />
+          </button>
+          {policyOpen && (
+            <div className="px-4 pb-4 space-y-4 border-t border-gray-100 pt-4">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                {[
+                  { label: 'Total Logged',  count: totalCallIns,     icon: '📵', bg: 'bg-red-50'     },
+                  { label: 'This Month',    count: thisMonth,         icon: '📅', bg: 'bg-orange-50'  },
+                  { label: 'Absences',      count: noShows,           icon: '🚫', bg: 'bg-red-50'     },
+                  { label: 'Tardiness',     count: tardies,           icon: '⏰', bg: 'bg-yellow-50'  },
+                ].map(({ label, count, icon, bg }) => (
+                  <div key={label} className={`${bg} rounded-xl p-3 flex items-center gap-3`}>
+                    <div className="text-2xl">{icon}</div>
+                    <div>
+                      <div className="text-xl font-bold text-gray-800">{count}</div>
+                      <div className="text-xs text-gray-500">{label}</div>
+                    </div>
+                  </div>
                 ))}
               </div>
-            )}
 
-          </div>{/* end left col */}
-
-          {/* Right col: chart sticky */}
-          <div className="space-y-4 lg:sticky lg:top-4">
-            <div className="bg-white rounded-xl shadow-sm p-4">
-              <div className="flex items-center gap-2 font-semibold text-gray-800 mb-4">
-                <BarChart2 size={18} className="text-primary" /> Call-In Frequency
-              </div>
-              {chartData.length === 0 ? (
-                <p className="text-sm text-gray-400 text-center py-4">No call-in data yet</p>
-              ) : (
-                <ResponsiveContainer width="100%" height={200}>
-                  <BarChart data={chartData} margin={{ top: 0, right: 0, left: -20, bottom: 0 }}>
-                    <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                    <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
-                    <Tooltip />
-                    <Bar dataKey="count" radius={[4,4,0,0]}>
-                      {chartData.map((_, i) => <Cell key={i} fill="#C8102E" />)}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
+              {callIns.length > 0 && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div className={`rounded-xl p-3 shadow-sm border text-center ${getDisciplineLevel(totalPtsThisMonth).bg} ${getDisciplineLevel(totalPtsThisMonth).border}`}>
+                    <p className="text-xs text-gray-400 mb-0.5">Pts this month</p>
+                    <p className={`text-xl font-bold ${getDisciplineLevel(totalPtsThisMonth).color}`}>
+                      {totalPtsThisMonth}
+                    </p>
+                  </div>
+                  <div className="bg-gray-50 rounded-xl p-3 shadow-sm border border-gray-100 text-center">
+                    <p className="text-xs text-gray-400 mb-0.5">Peak absence day</p>
+                    <p className="text-xl font-bold text-gray-700">
+                      {worstDay?.[1] > 0 ? worstDay[0] : '—'}
+                    </p>
+                  </div>
+                </div>
               )}
-            </div>
 
-            {/* Category breakdown chart */}
-            {callIns.length > 0 && (
-              <div className="bg-white rounded-xl shadow-sm p-4">
-                <p className="font-semibold text-gray-800 mb-3 flex items-center gap-2">
-                  <Shield size={16} className="text-primary" /> Category Breakdown
-                </p>
-                <div className="space-y-2">
-                  {PX_ATTENDANCE_POLICY.categories.map(cat => {
-                    const cnt = callIns.filter(c => c.categoryId === cat.id || (
-                      !c.categoryId && (
-                        (cat.id === 'absence' && (c.type === 'No-Show' || c.type === 'Unexcused')) ||
-                        (cat.id === 'tardiness' && c.type === 'Late/Tardy') ||
-                        (cat.id === 'protected' && c.type === 'Excused')
-                      )
-                    )).length;
-                    if (cnt === 0) return null;
-                    return (
-                      <div key={cat.id} className="flex items-center gap-2">
-                        <span className="text-sm w-5">{cat.icon}</span>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between mb-0.5">
-                            <span className="text-xs text-gray-600 truncate">{cat.label}</span>
-                            <span className="text-xs font-bold text-gray-800 ml-2">{cnt}</span>
-                          </div>
-                          <div className="w-full bg-gray-100 rounded-full h-1.5">
-                            <div
-                              className="h-1.5 rounded-full bg-primary"
-                              style={{ width: `${Math.min(100, (cnt / callIns.length) * 100)}%` }}
-                            />
+              <AssociateReportPicker associates={associates} callIns={callIns} onPrint={handlePrintAssociate} />
+              <PointsLeaderboard callIns={callIns} associates={associates} onPrintAssociate={handlePrintAssociate} />
+              <PointValuesBox />
+              <DisciplineLegend />
+
+              <div className="bg-white rounded-xl shadow-sm p-4 border border-gray-100">
+                <div className="flex items-center gap-2 font-semibold text-gray-800 mb-4">
+                  <BarChart2 size={18} className="text-primary" /> Call-In Frequency
+                </div>
+                {chartData.length === 0 ? (
+                  <p className="text-sm text-gray-400 text-center py-4">No call-in data yet</p>
+                ) : (
+                  <ResponsiveContainer width="100%" height={200}>
+                    <BarChart data={chartData} margin={{ top: 0, right: 0, left: -20, bottom: 0 }}>
+                      <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                      <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
+                      <Tooltip />
+                      <Bar dataKey="count" radius={[4,4,0,0]}>
+                        {chartData.map((_, i) => <Cell key={i} fill="#C8102E" />)}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+
+              {callIns.length > 0 && (
+                <div className="bg-white rounded-xl shadow-sm p-4 border border-gray-100">
+                  <p className="font-semibold text-gray-800 mb-3 flex items-center gap-2">
+                    <Shield size={16} className="text-primary" /> Category Breakdown
+                  </p>
+                  <div className="space-y-2">
+                    {PX_ATTENDANCE_POLICY.categories.map(cat => {
+                      const cnt = callIns.filter(c => c.categoryId === cat.id || (
+                        !c.categoryId && (
+                          (cat.id === 'absence' && (c.type === 'No-Show' || c.type === 'Unexcused')) ||
+                          (cat.id === 'tardiness' && c.type === 'Late/Tardy') ||
+                          (cat.id === 'protected' && c.type === 'Excused')
+                        )
+                      )).length;
+                      if (cnt === 0) return null;
+                      return (
+                        <div key={cat.id} className="flex items-center gap-2">
+                          <span className="text-sm w-5">{cat.icon}</span>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between mb-0.5">
+                              <span className="text-xs text-gray-600 truncate">{cat.label}</span>
+                              <span className="text-xs font-bold text-gray-800 ml-2">{cnt}</span>
+                            </div>
+                            <div className="w-full bg-gray-100 rounded-full h-1.5">
+                              <div
+                                className="h-1.5 rounded-full bg-primary"
+                                style={{ width: `${Math.min(100, (cnt / callIns.length) * 100)}%` }}
+                              />
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            )}
-          </div>{/* end right col */}
-        </div>{/* end desktop grid */}
+              )}
+            </div>
+          )}
+        </div>
 
         <div className="h-4" />
       </div>

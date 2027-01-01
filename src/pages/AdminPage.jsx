@@ -14,6 +14,7 @@ import { updateMemberRole, updateMemberStatus, syncMemberFromPresence } from '..
 import Header from '../components/Header';
 import DesktopPageHeader from '../components/DesktopPageHeader';
 import { confirmDialog } from '../lib/uiDialog';
+import { APP_VERSION } from '../lib/appVersion';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function getStorageSize(key) {
@@ -1102,7 +1103,7 @@ service cloud.firestore {
       <div className="space-y-1.5">
         <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">App Info</p>
         {[
-          { label: 'App Version',      value: '2.1.0' },
+          { label: 'App Version',      value: APP_VERSION },
           { label: 'Firebase Project', value: 'px-1687-manager-app' },
           { label: 'Store ID',         value: useAppStore.getState().storeId },
           { label: 'User UID',         value: user?.uid ? user.uid.slice(0, 18) + '…' : '—' },

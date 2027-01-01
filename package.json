@@ -1,6 +1,6 @@
 {
   "name": "panda-manager-hub",
-  "version": "2.2.1",
+  "version": "2.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,15 +12,12 @@
     "test:rules": "firebase emulators:exec --only firestore,storage --project demo-px-1687 \"node --test tests/rules.test.mjs\""
   },
   "dependencies": {
-    "clsx": "^2.1.0",
     "date-fns": "^3.3.1",
-    "firebase": "^10.8.0",
-    "jspdf": "^2.5.1",
-    "jspdf-autotable": "^3.8.1",
+    "firebase": "^10.14.1",
     "lucide-react": "^0.323.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "react-router-dom": "^6.22.0",
+    "react-router-dom": "^6.30.6",
     "recharts": "^2.12.0",
     "zustand": "^4.5.0"
   },

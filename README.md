@@ -4,7 +4,7 @@ A mobile-first, web-compatible Manager Hub PWA for Panda Express restaurant loca
 
 ## Features
 
-- 🏠 **Dashboard** — Real-time stats cards, today's events, recent call-ins, preview update banner
+- 🏠 **Dashboard** — Real-time stats cards, today's events, recent call-ins
 - 👥 **Associates** — Full roster management with work files, status, star ratings
 - 📵 **Call-In Tracker** — Log & track call-ins with frequency charts
 - 📅 **Calendar** — Team & personal calendars with event management
