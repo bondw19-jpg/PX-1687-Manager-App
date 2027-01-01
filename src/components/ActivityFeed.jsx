@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../store/appStore';
 import { getCallInPoints, getCallInDisplayLabel } from '../lib/attendancePoints';
+import { liveItems, liveCallIns } from '../lib/softDelete';
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
@@ -686,8 +687,13 @@ export default function ActivityFeed({ maxItems = 30, compact = false }) {
 
   // Generate all activities
   const allActivities = useMemo(() => generateActivities({
-    callIns, associates, tasks, announcements,
-    teamNotes, reviews, teamEvents, workFiles, lendBorrow, changeOrders,
+    callIns: liveCallIns(callIns, associates),
+    associates: liveItems(associates),
+    tasks: liveItems(tasks),
+    announcements: liveItems(announcements),
+    teamNotes: liveItems(teamNotes),
+    reviews: liveItems(reviews),
+    teamEvents, workFiles, lendBorrow: liveItems(lendBorrow), changeOrders: liveItems(changeOrders),
   }), [callIns, associates, tasks, announcements, teamNotes, reviews, teamEvents, workFiles, lendBorrow, changeOrders]);
 
   // Only show unread items (read ones disappear after tap)

@@ -6,6 +6,7 @@ import Header from '../components/Header';
 import DesktopPageHeader from '../components/DesktopPageHeader';
 import DailyMotivation from '../components/DailyMotivation';
 import { useAppStore } from '../store/appStore';
+import { liveItems } from '../lib/softDelete';
 
 const PRIORITY_LEFT = {
   Normal: 'bg-blue-400',
@@ -32,7 +33,7 @@ export default function ShiftLeadDashboard() {
   const firstName = user?.name?.split(' ')[0] || user?.email?.split('@')[0] || 'there';
   const today = format(new Date(), 'EEEE, MMMM d');
 
-  const recentAnnouncements = [...announcements]
+  const recentAnnouncements = [...liveItems(announcements)]
     .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
     .slice(0, 3);
 

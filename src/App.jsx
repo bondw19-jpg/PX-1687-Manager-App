@@ -5,6 +5,7 @@ import Layout from './components/Layout';
 import { getFirebaseModules } from './lib/firebase';
 import { loadOrCreateMemberProfile } from './lib/memberRoles';
 import { canAccessPath, SHIFT_LEAD_FIRST_PATH } from './lib/permissions';
+import { isDemoSession } from './lib/demoMode';
 import { isShiftLeadUser } from './lib/roles';
 import PWAUpdatePrompt from './components/PWAUpdatePrompt';
 import ToastHost from './components/ToastHost';
@@ -31,6 +32,7 @@ const Login         = lazy(() => import('./pages/Login'));
 const AdminPage     = lazy(() => import('./pages/AdminPage'));
 const Settings      = lazy(() => import('./pages/Settings'));
 const ChangeOrders  = lazy(() => import('./pages/ChangeOrders'));
+const RecentlyDeleted = lazy(() => import('./pages/RecentlyDeleted'));
 
 // ── Loading spinner ───────────────────────────────────────────────────────────
 function LoadingSpinner() {
@@ -88,7 +90,13 @@ class ErrorBoundary extends Component {
 // Uses a single microtask tick (setTimeout 0) so React finishes rendering
 // the initial frame before network calls start — keeps the UI snappy.
 function AutoConnectFirestore() {
-  const { user, dbReady, dbMode, connectFirestore } = useAppStore();
+  const { user, dbReady, dbMode, connectFirestore, enterDemoMode } = useAppStore();
+
+  useEffect(() => {
+    if (isDemoSession() && user?.uid !== 'demo_user') {
+      enterDemoMode();
+    }
+  }, [user?.uid, enterDemoMode]);
 
   useEffect(() => {
     const isRealUser = user && user.uid && user.uid !== 'demo_user';
@@ -163,6 +171,10 @@ function AuthSessionGate({ children }) {
           }
 
           try {
+            const demoOpen = useAppStore.getState().user?.uid === 'demo_user';
+            if (demoOpen && typeof useAppStore.getState().exitDemoMode === 'function') {
+              await useAppStore.getState().exitDemoMode();
+            }
             const currentUser = useAppStore.getState().user || {};
             const fallback = {
               uid: authUser.uid,
@@ -282,6 +294,7 @@ export default function App() {
                   <Route path="/backup"        element={<PrivatePage authReady={authReady} path="/backup"><BackupManager /></PrivatePage>} />
                   <Route path="/admin"         element={<PrivatePage authReady={authReady} path="/admin"><AdminPage /></PrivatePage>} />
                   <Route path="/settings"      element={<PrivatePage authReady={authReady} path="/settings"><Settings /></PrivatePage>} />
+                  <Route path="/recently-deleted" element={<PrivatePage authReady={authReady} path="/recently-deleted"><RecentlyDeleted /></PrivatePage>} />
                   <Route path="*"             element={<Navigate to="/" replace />} />
                 </Routes>
               </Suspense>

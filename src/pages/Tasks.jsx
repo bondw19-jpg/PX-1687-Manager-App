@@ -6,6 +6,7 @@ import DesktopPageHeader from '../components/DesktopPageHeader';
 import { useAppStore } from '../store/appStore';
 import { openPrintWindow, statsRowHtml, badgeHtml } from '../lib/printReport';
 import { toast, confirmDialog } from '../lib/uiDialog';
+import { liveItems } from '../lib/softDelete';
 
 const PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'];
 const STATUSES = ['To Do', 'In Progress', 'Done'];
@@ -198,7 +199,9 @@ function TaskCard({ task, onEdit, onDelete, onStatusChange }) {
 }
 
 export default function Tasks() {
-  const { tasks, addTask, updateTask, deleteTask, associates } = useAppStore();
+  const { tasks: allTasks, addTask, updateTask, deleteTask, associates: allAssociates } = useAppStore();
+  const tasks = liveItems(allTasks);
+  const associates = liveItems(allAssociates);
   const [showAdd, setShowAdd] = useState(false);
   const [editTask, setEditTask] = useState(null);
   const [search, setSearch] = useState('');
@@ -219,7 +222,7 @@ export default function Tasks() {
   });
 
   const handleDelete = async (id) => {
-    const ok = await confirmDialog({ title: 'Delete this task?', confirmText: 'Delete', danger: true });
+    const ok = await confirmDialog({ title: 'Delete this task?', message: 'It will move to Recently deleted and can be restored.', confirmText: 'Delete', danger: true });
     if (ok) deleteTask(id);
   };
 

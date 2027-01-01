@@ -2,6 +2,7 @@
 // All Firestore operations. Uses lazy Firebase init — safe before DB is ready.
 
 import { getFirebaseModules } from './firebase';
+import { cloudAccessBlocked } from './demoMode';
 
 const STORE_ID = 'store_1687';
 
@@ -42,6 +43,7 @@ function warnFS(op, err) {
 // ── Generic CRUD ──────────────────────────────────────────────────────────────
 
 export async function setItem(collName, id, data) {
+  if (cloudAccessBlocked()) return;
   try {
     const { setDoc, serverTimestamp } = await import('firebase/firestore');
     const ref = await storeItem(collName, id);
@@ -50,6 +52,7 @@ export async function setItem(collName, id, data) {
 }
 
 export async function updateItem(collName, id, data) {
+  if (cloudAccessBlocked()) return;
   try {
     const { updateDoc, setDoc, serverTimestamp } = await import('firebase/firestore');
     const ref = await storeItem(collName, id);
@@ -63,6 +66,7 @@ export async function updateItem(collName, id, data) {
 }
 
 export async function deleteItem(collName, id) {
+  if (cloudAccessBlocked()) return;
   try {
     const { deleteDoc } = await import('firebase/firestore');
     const ref = await storeItem(collName, id);
@@ -72,6 +76,7 @@ export async function deleteItem(collName, id) {
 
 // ── Real-time listener ────────────────────────────────────────────────────────
 export function subscribeCollection(collName, callback) {
+  if (cloudAccessBlocked()) return () => {};
   let unsubscribe = () => {};
 
   // Async setup — errors never propagate to React render tree

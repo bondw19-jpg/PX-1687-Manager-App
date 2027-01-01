@@ -8,7 +8,7 @@ import { loadOrCreateMemberProfile } from '../lib/memberRoles';
 
 export default function Login() {
   const navigate = useNavigate();
-  const { setUser, connectFirestore } = useAppStore();
+  const { setUser, connectFirestore, enterDemoMode, user } = useAppStore();
 
   const [mode, setMode]         = useState('login');
   const [email, setEmail]       = useState('');
@@ -43,6 +43,8 @@ export default function Login() {
     return () => { cancelled = true; };
   }, []);
 
+  const realSessionActive = !!(activeSession || (user && user.uid && user.uid !== 'demo_user'));
+
   const friendlyError = (code) => {
     switch (code) {
       case 'auth/user-not-found':
@@ -52,9 +54,9 @@ export default function Login() {
       case 'auth/weak-password':        return 'Password must be at least 6 characters.';
       case 'auth/invalid-email':        return 'Please enter a valid email address.';
       case 'auth/too-many-requests':    return 'Too many attempts. Please wait a moment.';
-      case 'auth/not-configured':       return 'Firebase Auth not set up yet. Use Demo Login below.';
-      case 'auth/network-request-failed': return 'No internet connection. Use Demo Login.';
-      default: return 'Sign in failed. Use Demo Login to continue without an account.';
+      case 'auth/not-configured':       return 'Firebase Auth not set up yet. Use Demo mode below.';
+      case 'auth/network-request-failed': return 'No internet connection. Use Demo mode.';
+      default: return 'Sign in failed. Use Demo mode to continue without an account.';
     }
   };
 
@@ -222,7 +224,11 @@ export default function Login() {
 
   // ── Demo Login (no account needed) ────────────────────────────────────────
   const handleDemoLogin = () => {
-    setUser({ uid: 'demo_user', email: 'demo@px1687.com', name: 'Bond', role: 'manager', storeId: 'store_1687' });
+    if (realSessionActive) {
+      setError('Sign out of the real account on this device before opening Demo mode.');
+      return;
+    }
+    enterDemoMode();
     navigate('/');
   };
 
@@ -350,18 +356,22 @@ export default function Login() {
           </button>
         </p>
 
-        {/* Divider */}
         <div className="flex items-center gap-3 my-4">
           <div className="flex-1 h-px bg-gray-100"/>
           <span className="text-xs text-gray-400">or</span>
           <div className="flex-1 h-px bg-gray-100"/>
         </div>
 
-        {/* Demo Login */}
         <button onClick={handleDemoLogin}
-          className="w-full border-2 border-primary text-primary py-3 rounded-xl font-semibold text-sm hover:bg-red-50 transition-colors">
-          🐼 Demo Login (Manager Preview)
+          disabled={realSessionActive}
+          className="w-full border-2 border-primary text-primary py-3 rounded-xl font-semibold text-sm hover:bg-red-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
+          Try Demo
         </button>
+        <p className="text-[11px] text-gray-400 text-center mt-2">
+          {realSessionActive
+            ? 'Sign out first. Demo cannot open while a real account is signed in on this device.'
+            : 'Sample data only. Demo never opens the live store records.'}
+        </p>
       </div>
 
       <p className="text-white/50 text-xs mt-6 text-center">

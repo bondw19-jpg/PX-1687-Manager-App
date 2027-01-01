@@ -31,6 +31,7 @@ import {
   isAttendanceAlertEligible,
 } from './attendancePoints.js';
 import { parseLocalDate } from './localDate.js';
+import { liveItems, liveCallIns, liveWorkFileRows } from './softDelete.js';
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
@@ -76,11 +77,18 @@ export function generateNotifications({
 } = {}) {
   const alerts = [];
   const today  = new Date();
+  const liveAssociates = liveItems(associates);
+  const visibleCallIns = liveCallIns(callIns, associates);
+  tasks = liveItems(tasks);
+  announcements = liveItems(announcements);
+  reviews = liveItems(reviews);
+  lendBorrow = liveItems(lendBorrow);
+  changeOrders = liveItems(changeOrders);
 
   // ── 1. ATTENDANCE: per-associate 6-month point thresholds ──────────────────
-  associates.filter(isAttendanceAlertEligible).forEach(a => {
-    const pts   = getEffectivePoints(callIns, a.id);
-    const count = get90DayCount(callIns, a.id);
+  liveAssociates.filter(isAttendanceAlertEligible).forEach(a => {
+    const pts   = getEffectivePoints(visibleCallIns, a.id);
+    const count = get90DayCount(visibleCallIns, a.id);
     if (pts <= 0) return;
     const standing = getDisciplineLevel(pts);
 
@@ -247,10 +255,10 @@ export function generateNotifications({
   // ── 5. WORK FILES: auto-entries added in last 7 days ─────────────────────
   Object.entries(workFiles).forEach(([assocId, wf]) => {
     if (!wf?.rows?.length) return;
-    const assoc = associates.find(a => a.id === assocId);
+    const assoc = liveAssociates.find(a => a.id === assocId);
     if (!assoc) return;
 
-    const recentAutoRows = (wf.rows || []).filter(r => {
+    const recentAutoRows = liveWorkFileRows(wf.rows).filter(r => {
       if (!r.details?.startsWith('Auto')) return false;
       const d = safeDate(r.date);
       if (!d) return false;
@@ -272,7 +280,7 @@ export function generateNotifications({
   });
 
   // ── 6. PERFORMANCE REVIEWS: no review or review due (90+ days) ───────────
-  associates
+  liveAssociates
     .filter(a => a.status === 'active')
     .forEach(a => {
       const latestReview = reviews

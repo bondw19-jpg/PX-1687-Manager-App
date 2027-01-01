@@ -1,6 +1,12 @@
 import { loadOrCreateMemberProfile } from './memberRoles';
 import { normalizeUserProfile } from './roles';
 import { notifySaveError, notifySaveSuccess } from './saveToast';
+import { cloudDocsToChecklistMap, mergeChecklists } from './checklistMerge';
+import { cloudAccessBlocked } from './demoMode';
+
+function demoBlocksCloud() {
+  return cloudAccessBlocked();
+}
 // firestoreSync.js
 // ─────────────────────────────────────────────────────────────────────────────
 // Loaded dynamically the first time the user connects Firebase.
@@ -62,6 +68,7 @@ function stripAttachmentDataUrls(data) {
 // on failure (non-fatal — preview will fall back to in-memory dataUrl).
 // onProgress(pct: 0-100) is called during upload if provided.
 export async function uploadNoteAttachment(attachment, noteId, scope = 'team', onProgress, uidOverride) {
+  if (demoBlocksCloud()) return attachment;
   if (!attachment.dataUrl) return attachment; // nothing to upload
   try {
     const { ref, uploadBytesResumable, getDownloadURL } = await import('firebase/storage');
@@ -182,6 +189,7 @@ async function userItem(uid, name, id) {
 // ── SHARED write helpers ──────────────────────────────────────────────────────
 
 export async function fsSetItem(collName, id, data) {
+  if (demoBlocksCloud()) return;
   try {
     const { setDoc, serverTimestamp } = await import('firebase/firestore');
     const ref = await storeItem(collName, id);
@@ -195,6 +203,7 @@ export async function fsSetItem(collName, id, data) {
 }
 
 export async function fsUpdateItem(collName, id, data) {
+  if (demoBlocksCloud()) return;
   const safe = stripAttachmentDataUrls(data);
   try {
     const { updateDoc, serverTimestamp } = await import('firebase/firestore');
@@ -215,6 +224,7 @@ export async function fsUpdateItem(collName, id, data) {
 }
 
 export async function fsDeleteItem(collName, id) {
+  if (demoBlocksCloud()) return;
   try {
     const { deleteDoc } = await import('firebase/firestore');
     const ref = await storeItem(collName, id);
@@ -229,6 +239,7 @@ export async function fsDeleteItem(collName, id) {
 // ── PRIVATE write helpers (users/{uid}/…) ─────────────────────────────────────
 
 export async function fsSetPrivateItem(collName, id, data, uidOverride) {
+  if (demoBlocksCloud()) return;
   const uid = uidOverride || _uid;
   if (!uid) {
     console.warn(`[FS] setPrivate(${collName}/${id}): no uid — skipping`);
@@ -247,6 +258,7 @@ export async function fsSetPrivateItem(collName, id, data, uidOverride) {
 }
 
 export async function fsUpdatePrivateItem(collName, id, data, uidOverride) {
+  if (demoBlocksCloud()) return;
   const uid = uidOverride || _uid;
   if (!uid) return;
   const safe = stripAttachmentDataUrls(data);
@@ -269,6 +281,7 @@ export async function fsUpdatePrivateItem(collName, id, data, uidOverride) {
 }
 
 export async function fsDeletePrivateItem(collName, id, uidOverride) {
+  if (demoBlocksCloud()) return;
   const uid = uidOverride || _uid;
   if (!uid) return;
   try {
@@ -284,12 +297,19 @@ export async function fsDeletePrivateItem(collName, id, uidOverride) {
 
 // ── Checklist & WorkFile (special-shape shared docs) ─────────────────────────
 
-export async function fsSaveChecklist(date, shift, items) {
+export async function fsSaveChecklist(date, shift, items, updatedAt) {
+  if (demoBlocksCloud()) return;
   try {
     const { setDoc, serverTimestamp, doc } = await import('firebase/firestore');
     const db = await getDb();
     const ref = doc(db, 'stores', STORE_ID, 'checklists', `${date}_${shift}`);
-    await setDoc(ref, { date, shift, items, _updatedAt: serverTimestamp() });
+    await setDoc(ref, {
+      date,
+      shift,
+      items,
+      updatedAt: updatedAt || new Date().toISOString(),
+      _updatedAt: serverTimestamp(),
+    });
     notifySaveSuccess();
   } catch (e) {
     console.warn(`[FS] saveChecklist(${date}/${shift}):`, e?.code || e?.message);
@@ -298,6 +318,7 @@ export async function fsSaveChecklist(date, shift, items) {
 }
 
 export async function fsSaveCustomChecklist(cl) {
+  if (demoBlocksCloud()) return;
   try {
     const { setDoc, serverTimestamp, doc } = await import('firebase/firestore');
     const db = await getDb();
@@ -311,6 +332,7 @@ export async function fsSaveCustomChecklist(cl) {
 }
 
 export async function fsDeleteCustomChecklist(id) {
+  if (demoBlocksCloud()) return;
   try {
     const { deleteDoc, doc } = await import('firebase/firestore');
     const db = await getDb();
@@ -323,6 +345,7 @@ export async function fsDeleteCustomChecklist(id) {
 }
 
 export async function fsSaveWorkFile(associateId, fileData) {
+  if (demoBlocksCloud()) return;
   try {
     const { setDoc, serverTimestamp, doc } = await import('firebase/firestore');
     const db = await getDb();
@@ -347,7 +370,7 @@ export async function fsSaveWorkFile(associateId, fileData) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export async function writePresence(uid, profile, isOnline = true) {
-  if (!uid) return;
+  if (demoBlocksCloud() || !uid) return;
   try {
     const { setDoc, serverTimestamp, doc } = await import('firebase/firestore');
     const db = await getDb();
@@ -368,7 +391,7 @@ export async function writePresence(uid, profile, isOnline = true) {
 }
 
 export async function writePresenceOffline(uid) {
-  if (!uid) return;
+  if (demoBlocksCloud() || !uid) return;
   try {
     const { updateDoc, serverTimestamp, doc } = await import('firebase/firestore');
     const db = await getDb();
@@ -402,6 +425,7 @@ export function stopPresenceHeartbeat() {
 // This is safe to run from any device (browser, PWA, new phone) without
 // clobbering another device's more recent data.
 export async function batchImportToFirestore(data, uid) {
+  if (demoBlocksCloud()) return 0;
   const { setDoc, getDoc, serverTimestamp, doc } = await import('firebase/firestore');
   const db = await getDb();
   let count = 0;
@@ -462,6 +486,7 @@ export async function batchImportToFirestore(data, uid) {
 // so imported/restored data replaces whatever was in Firestore before.
 // This is the correct behaviour after a manual import or restore from backup.
 export async function batchForceToFirestore(data, uid) {
+  if (demoBlocksCloud()) return 0;
   const { setDoc, serverTimestamp, doc } = await import('firebase/firestore');
   const db = await getDb();
   let count = 0;
@@ -518,6 +543,7 @@ export async function batchForceToFirestore(data, uid) {
 // user's private Firestore collections. Safe to call while signed in — the
 // onSnapshot listener will immediately fire and update state to [].
 export async function clearAllPrivateData(uid) {
+  if (demoBlocksCloud()) return 0;
   if (!uid) throw new Error('clearAllPrivateData: uid is required');
   const { getDocs, deleteDoc } = await import('firebase/firestore');
 
@@ -590,6 +616,7 @@ function snapshotTotal(counts) {
 
 // Write a full-state snapshot to Firestore. Returns { id, recordTotal, counts, createdAt }.
 export async function writeCloudSnapshot(state, meta = {}) {
+  if (demoBlocksCloud()) return null;
   const { setDoc, serverTimestamp, doc } = await import('firebase/firestore');
   const db = await getDb();
   const now = new Date();
@@ -630,6 +657,7 @@ export async function writeCloudSnapshot(state, meta = {}) {
 
 // Write at most one automatic snapshot per calendar day per device.
 export async function maybeWriteDailySnapshot(state, meta = {}) {
+  if (demoBlocksCloud()) return null;
   try {
     const today = ymdLocal();
     if (localStorage.getItem(SNAPSHOT_LAST_KEY) === today) return null;
@@ -644,6 +672,7 @@ export async function maybeWriteDailySnapshot(state, meta = {}) {
 
 // List snapshot metadata (newest first). Lightweight — no data blobs downloaded.
 export async function listCloudSnapshots(max = 90) {
+  if (demoBlocksCloud()) return [];
   const { getDocs, query, orderBy, limit, collection } = await import('firebase/firestore');
   const db = await getDb();
   const q = query(
@@ -657,6 +686,7 @@ export async function listCloudSnapshots(max = 90) {
 
 // Fetch a single snapshot's full data blob for restore.
 export async function getCloudSnapshot(id) {
+  if (demoBlocksCloud()) return null;
   const { getDoc, doc } = await import('firebase/firestore');
   const db = await getDb();
   const s = await getDoc(doc(db, 'stores', STORE_ID, 'backups', id));
@@ -666,6 +696,7 @@ export async function getCloudSnapshot(id) {
 // ── Snapshot helpers ──────────────────────────────────────────────────────────
 function subscribeCollection(collName, callback) {
   let unsub = () => {};
+  if (demoBlocksCloud()) return () => {};
   (async () => {
     try {
       const { onSnapshot } = await import('firebase/firestore');
@@ -684,6 +715,7 @@ function subscribeCollection(collName, callback) {
 
 function subscribeUserCollection(uid, collName, callback) {
   let unsub = () => {};
+  if (demoBlocksCloud()) return () => {};
   (async () => {
     try {
       const { onSnapshot } = await import('firebase/firestore');
@@ -702,6 +734,7 @@ function subscribeUserCollection(uid, collName, callback) {
 
 function subscribeWorkFiles(callback) {
   let unsub = () => {};
+  if (demoBlocksCloud()) return () => {};
   (async () => {
     try {
       const { onSnapshot } = await import('firebase/firestore');
@@ -724,6 +757,10 @@ function subscribeWorkFiles(callback) {
 
 // ── Main: init Firestore sync ─────────────────────────────────────────────────
 export async function initFirestoreSync(set, get) {
+  if (demoBlocksCloud() || get?.()?.user?.uid === 'demo_user') {
+    if (set) set({ dbReady: false, dbMode: 'local', dbConnecting: false });
+    return;
+  }
   // Tear down any existing listeners (handles logout → login re-connect)
   if (_syncActive) {
     disconnectFirestore(set);
@@ -877,6 +914,16 @@ export async function initFirestoreSync(set, get) {
     // workFiles (shared)
     _unsubscribers.push(
       subscribeWorkFiles((map) => set({ workFiles: map }))
+    );
+
+    // checklists (shared) — previously written but never subscribed, so phones
+    // could not see each other's shift-checklist progress.
+    _unsubscribers.push(
+      subscribeCollection('checklists', (docs) => {
+        const cloudMap = cloudDocsToChecklistMap(docs);
+        const merged = mergeChecklists(get().checklists, cloudMap);
+        set({ checklists: merged });
+      })
     );
 
     // customChecklists (shared)

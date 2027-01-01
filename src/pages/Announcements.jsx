@@ -6,6 +6,7 @@ import DesktopPageHeader from '../components/DesktopPageHeader';
 import { useAppStore } from '../store/appStore';
 import { openPrintWindow, badgeHtml } from '../lib/printReport';
 import { toast, confirmDialog } from '../lib/uiDialog';
+import { liveItems } from '../lib/softDelete';
 
 function AnnouncementModal({ onClose, onSave }) {
   const [form, setForm] = useState({ title: '', body: '', priority: 'Normal' });
@@ -76,7 +77,8 @@ function AnnouncementModal({ onClose, onSave }) {
 }
 
 export default function Announcements() {
-  const { announcements, addAnnouncement, deleteAnnouncement } = useAppStore();
+  const { announcements: allAnnouncements, addAnnouncement, deleteAnnouncement } = useAppStore();
+  const announcements = liveItems(allAnnouncements);
   const [showAdd, setShowAdd] = useState(false);
 
   const handlePrint = () => {
@@ -96,7 +98,7 @@ export default function Announcements() {
   };
 
   const handleDelete = async (id, title) => {
-    const ok = await confirmDialog({ title: `Delete "${title}"?`, message: 'This cannot be undone.', confirmText: 'Delete', danger: true });
+    const ok = await confirmDialog({ title: `Delete "${title}"?`, message: 'It will move to Recently deleted and can be restored.', confirmText: 'Delete', danger: true });
     if (ok) {
       deleteAnnouncement(id);
     }

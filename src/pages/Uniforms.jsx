@@ -10,6 +10,7 @@ import { openPrintWindow, statsRowHtml } from '../lib/printReport';
 import { colorOptionsFor, displayUniformMeta, normalizeUniformSize } from '../lib/uniformSku';
 import { todayLocalDate } from '../lib/localDate';
 import { toast, confirmDialog } from '../lib/uiDialog';
+import { liveItems } from '../lib/softDelete';
 import { isAdminUser } from '../lib/roles';
 import {
   buildUniformView,
@@ -388,11 +389,14 @@ function ReturnModal({ record, locations, onClose }) {
 function Uniforms() {
   const store = useAppStore();
   const {
-    uniforms = [], uniformInventory = [], managerUniformStock = [], associateUniformItems = [],
-    uniformStockMoves = [], associates = [], storeName, user,
+    uniforms: allUniforms = [], uniformInventory = [], managerUniformStock = [], associateUniformItems = [],
+    uniformStockMoves = [], associates: allAssociates = [], storeName, user,
     deleteUniformCheck, deleteUniformStockLine, deleteAssociateUniformItem,
     markUniformAssociateStatus, convertLegacyUniformRecords,
   } = store;
+
+  const uniforms = liveItems(allUniforms);
+  const associates = liveItems(allAssociates);
 
   const view = useMemo(() => buildUniformView({
     uniformInventory, managerUniformStock, associateUniformItems, associates, uniformStockMoves,
@@ -603,7 +607,7 @@ function Uniforms() {
             <button onClick={() => setModal({ type: 'issue' })} className="inline-flex items-center gap-2 rounded-xl bg-red-50 text-primary border border-red-100 px-3 py-2 text-sm font-bold"><UserRound size={16} /> Issue to associate</button>
             <button onClick={() => setModal({ type: 'transfer' })} className="inline-flex items-center gap-2 rounded-xl bg-purple-50 text-purple-700 border border-purple-100 px-3 py-2 text-sm font-bold"><ArrowLeftRight size={16} /> Transfer</button>
             <button onClick={() => setModal({ type: 'check' })} className="inline-flex items-center gap-2 rounded-xl bg-red-50 text-primary border border-red-100 px-3 py-2 text-sm font-bold"><Shirt size={16} /> Add Check</button>
-            {isAdminUser(user) && (
+            {isAdminUser(user) && user?.uid !== 'demo_user' && (
               <button onClick={handleConvert} className="inline-flex items-center gap-2 rounded-xl bg-gray-50 text-gray-700 border border-gray-200 px-3 py-2 text-sm font-bold">Convert old records</button>
             )}
           </div>

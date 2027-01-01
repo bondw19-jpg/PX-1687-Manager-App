@@ -35,6 +35,7 @@ import {
   isFutureLocalDate,
   dateMatchesMonthYear,
 } from '../lib/localDate';
+import { liveItems, liveCallIns } from '../lib/softDelete';
 
 export {
   getCallInPoints,
@@ -1036,7 +1037,9 @@ function PointsLeaderboard({ callIns, associates, onPrintAssociate }) {
 // MAIN PAGE
 // ─────────────────────────────────────────────────────────────────────────────
 export default function CallIns() {
-  const { callIns, addCallIn, deleteCallIn, associates } = useAppStore();
+  const { callIns: allCallIns, addCallIn, deleteCallIn, associates: allAssociates } = useAppStore();
+  const associates = liveItems(allAssociates);
+  const callIns = liveCallIns(allCallIns, allAssociates);
   const [showModal, setShowModal] = useState(false);
   const [search,    setSearch]    = useState('');
   const [monthFilter, setMonthFilter] = useState('All Months');

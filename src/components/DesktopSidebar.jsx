@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Users, PhoneMissed, Star, Calendar,
   ClipboardCheck, StickyNote, ListChecks, Megaphone, BookUser, Shirt,
   Settings, LogOut, ChevronRight, HardDrive, ShieldCheck, ClipboardList, UserSearch,
-  ArrowLeftRight, Banknote
+  ArrowLeftRight, Banknote, Archive
 } from 'lucide-react';
 import { useAppStore } from '../store/appStore';
 import { getRoleShortLabel, isAdminUser } from '../lib/roles';
@@ -45,6 +45,7 @@ const sections = [
       { label: 'Announcements',   icon: Megaphone,       path: '/announcements' },
       { label: 'Quick Contacts',  icon: BookUser,        path: '/contacts' },
       { label: 'Backup & Restore', icon: HardDrive,      path: '/backup' },
+      { label: 'Recently deleted', icon: Archive,        path: '/recently-deleted' },
       { label: 'Settings',         icon: Settings,       path: '/settings' },
       { label: 'Admin Panel',      icon: ShieldCheck,    path: '/admin',  adminOnly: true },
     ],
@@ -99,6 +100,7 @@ export default function DesktopSidebar() {
             {section.items.map(item => {
               // Hide admin-only items for non-admin users
               if (item.adminOnly && !isAdmin) return null;
+              if (user?.uid === 'demo_user' && (item.path === '/admin' || item.path === '/backup')) return null;
               // Hide restricted items for shift leads
               if (!canAccessPath(user, item.path)) return null;
               const Icon     = item.icon;
