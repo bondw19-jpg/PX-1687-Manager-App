@@ -3,6 +3,7 @@ import { X, Plus, Trash2, RefreshCw, Printer, User, Check } from 'lucide-react';
 import { useAppStore } from '../store/appStore';
 import { openPrintWindow, infoGridHtml, statsRowHtml } from '../lib/printReport';
 import { toast, confirmDialog } from '../lib/uiDialog';
+import { liveWorkFileRows } from '../lib/softDelete';
 
 const KEY_LEGEND = [
   { key: 'A', desc: 'No call, no show' },
@@ -62,19 +63,46 @@ function AutoTextarea({ value, onChange, placeholder, className }) {
 export default function WorkFileModal({ associate, onClose }) {
   const { workFiles, saveWorkFile, user } = useAppStore();
   const existing = workFiles[associate.id];
+  const initialRows = liveWorkFileRows(existing?.rows);
+  const openedRowIdsRef = useRef((initialRows.length ? initialRows : []).map(r => r.id));
+  const deletedRowIdsRef = useRef([]);
+  const deletedRowsRef = useRef([]);
 
   const [rows, setRows] = useState(
-    existing?.rows || [emptyRow(user), emptyRow(user), emptyRow(user)]
+    initialRows.length ? initialRows : [emptyRow(user), emptyRow(user), emptyRow(user)]
   );
 
   const [showPrintOptions, setShowPrintOptions] = useState(false);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
 
+  // If another action (for example an auto call-in row) lands while this sheet
+  // is open, show the new row instead of hiding it until the next open.
+  useEffect(() => {
+    const latestLive = liveWorkFileRows(workFiles[associate.id]?.rows);
+    const deletedIds = new Set(deletedRowIdsRef.current.map(String));
+    setRows(prev => {
+      const prevIds = new Set(prev.map(r => String(r.id)));
+      const extras = latestLive.filter(r => !prevIds.has(String(r.id)) && !deletedIds.has(String(r.id)));
+      if (!extras.length) return prev;
+      extras.forEach(r => {
+        if (!openedRowIdsRef.current.map(String).includes(String(r.id))) {
+          openedRowIdsRef.current = [...openedRowIdsRef.current, r.id];
+        }
+      });
+      return [...prev, ...extras];
+    });
+  }, [workFiles, associate.id]);
+
   const addRow = () => setRows(prev => [...prev, emptyRow(user)]);
 
   const clearRows = async () => {
-    const ok = await confirmDialog({ title: 'Clear all rows?', confirmText: 'Clear', danger: true });
+    const ok = await confirmDialog({ title: 'Clear all rows?', message: 'Rows move to Recently deleted and can be restored.', confirmText: 'Clear', danger: true });
     if (ok) {
+      deletedRowIdsRef.current = [
+        ...deletedRowIdsRef.current,
+        ...rows.map(r => r.id),
+      ];
+      deletedRowsRef.current = [...deletedRowsRef.current, ...rows];
       setRows([emptyRow(user), emptyRow(user), emptyRow(user)]);
     }
   };
@@ -84,14 +112,23 @@ export default function WorkFileModal({ associate, onClose }) {
   };
 
   const removeRow = async (id) => {
-    const ok = await confirmDialog({ title: 'Remove this work file row?', message: 'This cannot be undone.', confirmText: 'Remove', danger: true });
+    const ok = await confirmDialog({ title: 'Remove this work file row?', message: 'It will move to Recently deleted and can be restored.', confirmText: 'Remove', danger: true });
     if (ok) {
+      deletedRowIdsRef.current = [...deletedRowIdsRef.current, id];
+      const removed = rows.find(r => r.id === id);
+      if (removed) deletedRowsRef.current = [...deletedRowsRef.current, removed];
       setRows(prev => prev.filter(r => r.id !== id));
     }
   };
 
   const handleSave = () => {
-    saveWorkFile(associate.id, { rows, savedAt: new Date().toISOString() });
+    saveWorkFile(associate.id, {
+      rows,
+      openedRowIds: openedRowIdsRef.current,
+      deletedRowIds: deletedRowIdsRef.current,
+      deletedRows: deletedRowsRef.current,
+      savedAt: new Date().toISOString(),
+    });
     toast('Work file saved!', { type: 'success' });
   };
 
@@ -330,9 +367,10 @@ export default function WorkFileModal({ associate, onClose }) {
                       />
                       <button
                         onClick={() => removeRow(row.id)}
-                        className="opacity-0 group-hover:opacity-100 p-1 mt-1 text-red-400 hover:text-red-600 transition-opacity mr-1 flex-shrink-0"
+                        aria-label="Delete row"
+                        className="p-2 mt-0.5 text-red-500 hover:text-red-700 mr-1 flex-shrink-0 min-w-[36px] min-h-[36px] flex items-center justify-center"
                       >
-                        <Trash2 size={12} />
+                        <Trash2 size={16} />
                       </button>
                     </div>
                     {/* Added by chip */}

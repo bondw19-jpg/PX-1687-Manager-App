@@ -193,6 +193,7 @@ export function isCoachingStanding(pts) {
 /** Inactive or terminated associates stay on their record but drop out of alerts. */
 export function isAttendanceAlertEligible(associate) {
   if (!associate) return false;
+  if (associate.deleted) return false;
   if (associate.status === 'inactive') return false;
   if (associate.cleanStatus === 'terminated') return false;
   return true;
@@ -204,7 +205,7 @@ function asOfDate(asOf) {
 }
 
 function inWindow(callIn, associateId, asOf) {
-  if (!callIn || callIn.associateId !== associateId) return false;
+  if (!callIn || callIn.deleted || callIn.associateId !== associateId) return false;
   const incident = parseLocalDate(callIn.date);
   if (!incident) return false;
   const daysAgo = localDaysBetween(incident, asOf);

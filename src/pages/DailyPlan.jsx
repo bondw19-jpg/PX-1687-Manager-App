@@ -7,8 +7,10 @@ import Header from '../components/Header';
 import DesktopPageHeader from '../components/DesktopPageHeader';
 import { useAppStore } from '../store/appStore';
 import { FIVE_POINTS, getActionsForDate, toDateString, fromDateString } from '../lib/dailyPlanData';
+import { computeDayCompletion, mergeDailyPlanDay } from '../lib/dailyPlanCompletion';
 import { openPrintWindow } from '../lib/printReport';
 import { SkeletonList } from '../components/Skeleton';
+import { cloudAccessBlocked } from '../lib/demoMode';
 
 const STORE_ID = 'store_1687';
 
@@ -26,6 +28,10 @@ function canCheck(user) {
  * onData is called with the raw Firestore data (or null if doc doesn't exist).
  */
 async function subscribeDailyPlan(date, onData) {
+  if (cloudAccessBlocked()) {
+    onData(null);
+    return () => {};
+  }
   try {
     const { getFirebaseModules } = await import('../lib/firebase');
     const { db } = await getFirebaseModules();
@@ -55,6 +61,7 @@ function buildNestedObject(path, value) {
 }
 
 async function saveDailyPlanField(date, fieldPath, value) {
+  if (cloudAccessBlocked()) return;
   try {
     const { getFirebaseModules } = await import('../lib/firebase');
     const { db } = await getFirebaseModules();
@@ -278,36 +285,6 @@ function buildPrintHtml(dateStr, dayData, pointsState, actionsState) {
   return html;
 }
 
-// ── Compute completion for a single day from Firestore snapshot data ──────────
-function computeDayCompletion(dateStr, firestoreData) {
-  const d = fromDateString(dateStr);
-  const actions = getActionsForDate(d);
-  const points = firestoreData?.points || {};
-  const actionsData = firestoreData?.actions || {};
-
-  let total = 0;
-  let done = 0;
-
-  FIVE_POINTS.forEach(pt => {
-    pt.subItems.forEach((_, i) => {
-      total++;
-      if (points[pt.key]?.subItems?.[`${pt.key}_${i}`]?.checked) done++;
-    });
-  });
-
-  (actions?.foh || []).forEach(item => {
-    total++;
-    if (actionsData?.foh?.[item.id]?.checked) done++;
-  });
-
-  (actions?.boh || []).forEach(item => {
-    total++;
-    if (actionsData?.boh?.[item.id]?.checked) done++;
-  });
-
-  return { done, total };
-}
-
 // ── Fetch past N days of history from Firestore ───────────────────────────────
 async function fetchHistoryRange(days = 30) {
   const today = toDateString(new Date());
@@ -318,6 +295,7 @@ async function fetchHistoryRange(days = 30) {
     dates.push(toDateString(d));
   }
 
+  if (cloudAccessBlocked()) return { dates, byDate: {} };
   try {
     const { getFirebaseModules } = await import('../lib/firebase');
     const { db } = await getFirebaseModules();
@@ -347,6 +325,7 @@ function rowColor(pct) {
 
 // ── History View component ────────────────────────────────────────────────────
 function HistoryView({ onSelectDate }) {
+  const dailyPlans = useAppStore(s => s.dailyPlans) || {};
   const [loading, setLoading] = useState(true);
   const [rows, setRows] = useState([]);
 
@@ -356,16 +335,16 @@ function HistoryView({ onSelectDate }) {
     fetchHistoryRange(30).then(({ dates, byDate }) => {
       if (cancelled) return;
       const computed = dates.map(dateStr => {
-        const data = byDate[dateStr] || null;
+        const data = mergeDailyPlanDay(dailyPlans[dateStr] || null, byDate[dateStr] || null);
         const { done, total } = computeDayCompletion(dateStr, data);
         const pct = total > 0 ? Math.round((done / total) * 100) : 0;
-        return { dateStr, done, total, pct, hasData: !!data };
+        return { dateStr, done, total, pct, hasData: !!(byDate[dateStr] || dailyPlans[dateStr]) };
       });
       setRows(computed);
       setLoading(false);
     });
     return () => { cancelled = true; };
-  }, []);
+  }, [dailyPlans]);
 
   if (loading) {
     return <div className="py-2"><SkeletonList count={6} /></div>;
@@ -455,7 +434,7 @@ function TabBar({ active, onChange }) {
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
 export default function DailyPlan() {
-  const { user, dbMode } = useAppStore();
+  const { user, dbMode, dailyPlans, saveDailyPlanLocal } = useAppStore();
   const isManager = canCheck(user);
 
   const [activeTab, setActiveTab] = useState('checklist');
@@ -479,11 +458,19 @@ export default function DailyPlan() {
     setPointsState({});
     setActionsState({});
 
+    const localDay = (useAppStore.getState().dailyPlans || {})[dateStr] || null;
+    if (localDay) {
+      setPointsState(localDay.points || {});
+      setActionsState(localDay.actions || {});
+    }
+
     subscribeDailyPlan(dateStr, (data) => {
       if (cancelled) return;
-      if (data) {
-        setPointsState(data.points || {});
-        setActionsState(data.actions || {});
+      const merged = mergeDailyPlanDay(useAppStore.getState().dailyPlans?.[dateStr] || localDay, data);
+      if (data || localDay) {
+        setPointsState(merged.points || {});
+        setActionsState(merged.actions || {});
+        saveDailyPlanLocal(dateStr, merged);
       } else {
         setPointsState({});
         setActionsState({});
@@ -514,16 +501,18 @@ export default function DailyPlan() {
       ? { checked: true, checkedBy: user?.name || user?.email || 'Manager', checkedByUid: user?.uid || null, checkedAt: new Date().toISOString() }
       : { checked: false, checkedBy: null, checkedByUid: null, checkedAt: null };
 
-    setPointsState(s => ({
-      ...s,
+    const nextPoints = {
+      ...pointsState,
       [pointKey]: {
-        ...s[pointKey],
+        ...pointsState[pointKey],
         subItems: {
-          ...(s[pointKey]?.subItems || {}),
+          ...(pointsState[pointKey]?.subItems || {}),
           [subKey]: verifier,
         },
       },
-    }));
+    };
+    setPointsState(nextPoints);
+    saveDailyPlanLocal(dateStr, { points: nextPoints, actions: actionsState, updatedAt: new Date().toISOString() });
 
     // Write to Firestore — use dot-notation path for merge
     await saveDailyPlanField(
@@ -531,7 +520,7 @@ export default function DailyPlan() {
       `points.${pointKey}.subItems.${subKey}`,
       verifier,
     );
-  }, [isManager, pointsState, dateStr, user]);
+  }, [isManager, pointsState, actionsState, dateStr, user, saveDailyPlanLocal]);
 
   // ── Toggle an action item (FOH or BOH) ──
   const toggleAction = useCallback(async (section, itemId) => {
@@ -542,20 +531,22 @@ export default function DailyPlan() {
       ? { checked: true, checkedBy: user?.name || user?.email || 'Manager', checkedByUid: user?.uid || null, checkedAt: new Date().toISOString() }
       : { checked: false, checkedBy: null, checkedByUid: null, checkedAt: null };
 
-    setActionsState(s => ({
-      ...s,
+    const nextActions = {
+      ...actionsState,
       [section]: {
-        ...(s[section] || {}),
+        ...(actionsState[section] || {}),
         [itemId]: verifier,
       },
-    }));
+    };
+    setActionsState(nextActions);
+    saveDailyPlanLocal(dateStr, { points: pointsState, actions: nextActions, updatedAt: new Date().toISOString() });
 
     await saveDailyPlanField(
       dateStr,
       `actions.${section}.${itemId}`,
       verifier,
     );
-  }, [isManager, actionsState, dateStr, user]);
+  }, [isManager, actionsState, pointsState, dateStr, user, saveDailyPlanLocal]);
 
   // ── Progress counts (7 Actions only — 5 Points are daily reminders, not tracked) ──
   const fohTotal = dayData?.foh?.length || 0;
@@ -752,7 +743,7 @@ export default function DailyPlan() {
             {dbMode !== 'firestore' && (
               <div className="flex items-center gap-2 bg-yellow-50 border border-yellow-200 rounded-xl px-4 py-2.5 mt-4 text-sm text-yellow-800">
                 <AlertCircle size={14} className="flex-shrink-0" />
-                <span>Not connected to cloud — changes won't be saved until you reconnect.</span>
+                <span>Not connected to cloud — checks are kept on this device and will sync when you reconnect.</span>
               </div>
             )}
           </>

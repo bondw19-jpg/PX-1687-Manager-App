@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { format } from 'date-fns';
 import {
   CheckCircle2, Circle, Save, RotateCcw, History, ClipboardCheck,
@@ -9,6 +9,8 @@ import DesktopPageHeader from '../components/DesktopPageHeader';
 import { useAppStore } from '../store/appStore';
 import { openPrintWindow, statsRowHtml } from '../lib/printReport';
 import { toast, confirmDialog } from '../lib/uiDialog';
+import { checklistItems } from '../lib/checklistMerge';
+import { liveItems } from '../lib/softDelete';
 
 // ─── Shift Checklist (existing Opening / Mid / Closing) ───────────────────────
 const SHIFTS      = ['opening', 'mid', 'closing'];
@@ -23,14 +25,23 @@ function ShiftTab() {
   const todayLabel = format(new Date(), 'MMM d, yyyy');
   const [items, setItems] = useState(() => getChecklist(today, 'opening'));
 
+  useEffect(() => {
+    setItems(getChecklist(today, activeShift));
+  }, [checklists, activeShift, today, getChecklist]);
+
   const loadShift = (shift) => {
     setActiveShift(shift);
     setItems(getChecklist(today, shift));
     setView('checklist');
   };
 
-  const toggle = (id) =>
-    setItems(prev => prev.map(item => item.id === id ? { ...item, checked: !item.checked } : item));
+  const toggle = (id) => {
+    setItems(prev => {
+      const next = prev.map(item => item.id === id ? { ...item, checked: !item.checked } : item);
+      saveChecklist(today, activeShift, next);
+      return next;
+    });
+  };
 
   const handleSave = () => {
     saveChecklist(today, activeShift, items);
@@ -74,7 +85,8 @@ function ShiftTab() {
 
   // History
   const historyEntries = Object.entries(checklists)
-    .map(([key, its]) => {
+    .map(([key, stored]) => {
+      const its = checklistItems(stored);
       const [date, shift] = key.split('_');
       const cc = its.filter(i => i.checked).length;
       const tc = its.length;
@@ -191,7 +203,8 @@ function ShiftTab() {
 
 // ─── Custom Checklist Editor Modal ────────────────────────────────────────────
 function CustomChecklistModal({ checklist, onSave, onClose }) {
-  const { associates } = useAppStore();
+  const { associates: allAssociates } = useAppStore();
+  const associates = liveItems(allAssociates);
   const isNew = !checklist;
   const [name, setName]       = useState(checklist?.name || '');
   const [items, setItems]     = useState(checklist?.items || []);
@@ -643,7 +656,7 @@ function MyChecklistsTab() {
         <Plus size={18} /> Create New Checklist
       </button>
 
-      {customChecklists.length === 0 ? (
+      {liveItems(customChecklists).length === 0 ? (
         <div className="bg-white rounded-xl p-8 flex flex-col items-center text-gray-400">
           <ListChecks size={36} className="mb-3 text-gray-200" />
           <p className="text-sm font-medium">No team checklists yet</p>
@@ -651,7 +664,7 @@ function MyChecklistsTab() {
         </div>
       ) : (
         <div className="space-y-2">
-          {[...customChecklists].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '')).map(cl => {
+          {[...liveItems(customChecklists)].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '')).map(cl => {
             const done  = (cl.items || []).filter(i => i.checked).length
                         + (cl.assignees || []).filter(a => a.completed).length;
             const total = (cl.items || []).length + (cl.assignees || []).length;

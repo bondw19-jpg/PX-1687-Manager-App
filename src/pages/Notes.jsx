@@ -11,6 +11,7 @@ import DesktopPageHeader from '../components/DesktopPageHeader';
 import { useAppStore } from '../store/appStore';
 import { openPrintWindow, statsRowHtml, badgeHtml } from '../lib/printReport';
 import { toast, confirmDialog } from '../lib/uiDialog';
+import { liveItems } from '../lib/softDelete';
 
 const CATEGORIES = ['All Categories', 'General', 'Operations', 'HR', 'Food Safety', 'Reminder', 'Other'];
 const CAT_COLORS = {
@@ -398,6 +399,18 @@ function NoteModal({ note, onClose, onSave }) {
             />
           </div>
 
+          {/* Pin toggle — near the top so it is easy to find on a phone */}
+          <button
+            type="button"
+            onClick={() => setForm({ ...form, pinned: !form.pinned })}
+            className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border transition-all ${
+              form.pinned ? 'bg-accent text-white border-accent' : 'bg-white text-gray-600 border-gray-200 hover:border-accent'
+            }`}
+          >
+            {form.pinned ? <Pin size={14} /> : <PinOff size={14} />}
+            {form.pinned ? 'Pinned' : 'Pin Note'}
+          </button>
+
           {/* Category */}
           <div>
             <label className="text-xs font-semibold text-gray-600 mb-1.5 block">Category</label>
@@ -434,16 +447,6 @@ function NoteModal({ note, onClose, onSave }) {
             onChange={atts => setForm({ ...form, attachments: atts })}
           />
 
-          {/* Pin toggle */}
-          <button
-            onClick={() => setForm({ ...form, pinned: !form.pinned })}
-            className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border transition-all ${
-              form.pinned ? 'bg-accent text-white border-accent' : 'bg-white text-gray-600 border-gray-200 hover:border-accent'
-            }`}
-          >
-            {form.pinned ? <Pin size={14} /> : <PinOff size={14} />}
-            {form.pinned ? 'Pinned' : 'Pin Note'}
-          </button>
         </div>
 
         <div className="modal-footer">
@@ -625,7 +628,7 @@ export default function Notes() {
   const [editNote, setEditNote]     = useState(null);
   const [lightbox, setLightbox]     = useState(null); // { attachments, index }
 
-  const notes      = activeTab === 'team' ? (teamNotes  || []) : (myNotes  || []);
+  const notes      = liveItems(activeTab === 'team' ? (teamNotes  || []) : (myNotes  || []));
   const addNote    = activeTab === 'team' ? addTeamNote    : addMyNote;
   const updateNote = activeTab === 'team' ? updateTeamNote : updateMyNote;
   const deleteNote = activeTab === 'team' ? deleteTeamNote : deleteMyNote;

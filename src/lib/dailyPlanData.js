@@ -16,7 +16,7 @@ export const FIVE_POINTS = [
     subItems: [
       'Building (stains, paint)',
       'Awning, lighting',
-      'DT area',
+      'Front entrance and dining room exterior',
       'Landscaping, dumpster area',
       'Parking lot, sidewalk',
       'Back door and front door',
@@ -106,10 +106,10 @@ export const SEVEN_ACTIONS = {
   },
   1: {
     dayLabel: 'Monday',
-    fohTitle: 'Serving line, DT area',
+    fohTitle: 'Serving line, front line',
     foh: [
       { id: 'mon_foh_0', task: 'Serving line shelves, induction unit, heat lamps, condiment cart/shelf, rice warmer' },
-      { id: 'mon_foh_1', task: 'Drink station, ice chute, cabinet, DT window, walls, Ironman sign' },
+      { id: 'mon_foh_1', task: 'Drink station, ice chute, cabinet, front windows, walls, Ironman sign' },
       { id: 'mon_foh_2', task: 'Register, behind/under registers, order taker screen and cables, phones' },
     ],
     bohTitle: 'Prep cooler (MAIN), Reach-in freezer',
@@ -136,9 +136,9 @@ export const SEVEN_ACTIONS = {
   },
   3: {
     dayLabel: 'Wednesday',
-    fohTitle: 'Drive Thru Area (Exterior), Dumpster area, Parking lot',
+    fohTitle: 'Building exterior, Dumpster area, Parking lot',
     foh: [
-      { id: 'wed_foh_0', task: 'Canopy, metal part above the drive thru window, splatter on building' },
+      { id: 'wed_foh_0', task: 'Front canopy, metal trim above the entrance, splatter on building' },
       { id: 'wed_foh_1', task: 'Oil and tire marks, dumpster, sweep leaves and dirt' },
       { id: 'wed_foh_2', task: 'No clutter, scrub concrete, remove oil stains' },
     ],
@@ -181,7 +181,7 @@ export const SEVEN_ACTIONS = {
   },
   6: {
     dayLabel: 'Saturday',
-    fohTitle: 'Buff serving table floors, DT floors, Drains',
+    fohTitle: 'Buff serving table floors, dining room floors, Drains',
     foh: [
       { id: 'sat_foh_0', task: 'Baseboards, legs, detail clean drains, grout' },
       { id: 'sat_foh_1', task: 'Buff floor, under serving table, walls' },

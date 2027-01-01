@@ -21,6 +21,8 @@ import Header from '../components/Header';
 import DesktopPageHeader from '../components/DesktopPageHeader';
 import { useAppStore } from '../store/appStore';
 import { toast, confirmDialog } from '../lib/uiDialog';
+import { parseLocalDate } from '../lib/localDate';
+import { liveItems } from '../lib/softDelete';
 
 // ─── meta ─────────────────────────────────────────────────────────────────────
 
@@ -382,8 +384,9 @@ export default function LendBorrow() {
   const [view,      setView]      = useState('open'); // 'open' | 'settled'
   const [search,    setSearch]    = useState('');
 
-  const open    = useMemo(() => lendBorrow.filter(r => r.status !== 'settled'), [lendBorrow]);
-  const settled = useMemo(() => lendBorrow.filter(r => r.status === 'settled'), [lendBorrow]);
+  const liveBorrow = useMemo(() => liveItems(lendBorrow), [lendBorrow]);
+  const open    = useMemo(() => liveBorrow.filter(r => r.status !== 'settled'), [liveBorrow]);
+  const settled = useMemo(() => liveBorrow.filter(r => r.status === 'settled'), [liveBorrow]);
 
   const openLent     = open.filter(r => r.direction === 'lent').length;
   const openBorrowed = open.filter(r => r.direction === 'borrowed').length;
@@ -398,8 +401,8 @@ export default function LendBorrow() {
           (r.notes || '').toLowerCase().includes(q))
       : base;
     return [...filtered].sort((a, b) => {
-      const ta = new Date((view === 'settled' ? a.settledAt : a.date) || a.createdAt || 0);
-      const tb = new Date((view === 'settled' ? b.settledAt : b.date) || b.createdAt || 0);
+      const ta = parseLocalDate((view === 'settled' ? a.settledAt : a.date) || a.createdAt || 0) || new Date(0);
+      const tb = parseLocalDate((view === 'settled' ? b.settledAt : b.date) || b.createdAt || 0) || new Date(0);
       return tb - ta;
     });
   }, [view, open, settled, search]);

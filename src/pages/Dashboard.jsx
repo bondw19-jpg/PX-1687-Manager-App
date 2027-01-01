@@ -18,6 +18,7 @@ import {
   isCalledInAbsence,
 } from '../lib/attendancePoints';
 import { todayLocalDate, currentLocalMonth } from '../lib/localDate';
+import { liveItems, liveCallIns } from '../lib/softDelete';
 
 // ── Color map matching CalendarPage ──────────────────────────────────────────
 const TYPE_COLORS = {
@@ -186,7 +187,10 @@ function EventDetailModal({ event, onClose }) {
 // ── Dashboard ─────────────────────────────────────────────────────────────────
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { associates, callIns, teamEvents, teamNotes, myEvents, dbReady, dbMode, user } = useAppStore();
+  const { associates: allAssociates, callIns: allCallIns, teamEvents, teamNotes: allTeamNotes, myEvents, dbReady, dbMode, user } = useAppStore();
+  const associates = liveItems(allAssociates);
+  const callIns = liveCallIns(allCallIns, allAssociates);
+  const teamNotes = liveItems(allTeamNotes);
 
   const [selectedEvent, setSelectedEvent] = useState(null);
 

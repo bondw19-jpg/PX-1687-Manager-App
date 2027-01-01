@@ -3,12 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import {
   User, Lock, Store, Info, LogOut, ChevronRight,
   Check, X, Eye, EyeOff, Pencil, Shield, Wifi, WifiOff,
-  RefreshCw, AlertTriangle, Trash2
+  RefreshCw, AlertTriangle, Trash2, Archive
 } from 'lucide-react';
 import Header from '../components/Header';
 import DesktopPageHeader from '../components/DesktopPageHeader';
 import { useAppStore } from '../store/appStore';
-import { getRoleShortLabel, isAdminUser } from '../lib/roles';
+import { getRoleShortLabel, isAdminUser, isManagerUser } from '../lib/roles';
 import { confirmDialog } from '../lib/uiDialog';
 import { APP_VERSION } from '../lib/appVersion';
 
@@ -309,6 +309,7 @@ export default function Settings() {
   const { user, setUser, storeName, setStoreName, dbMode, dbReady, dbConnecting } = useAppStore();
 
   const isAdmin  = isAdminUser(user);
+  const isManager = isManagerUser(user);
   const roleLabel = user?.roleLabel || getRoleShortLabel(user?.role, user?.email);
   const isReal   = user && user.uid && user.uid !== 'demo_user';
   const initial  = user?.name?.[0]?.toUpperCase() || user?.email?.[0]?.toUpperCase() || '?';
@@ -439,6 +440,22 @@ export default function Settings() {
           </>
         )}
 
+        {isManager && (
+          <>
+            <SectionTitle label="Data" />
+            <Card>
+              <Row
+                icon={Archive}
+                iconColor="text-primary"
+                label="Recently deleted"
+                value="Restore associates, call-ins, notes, and tasks"
+                onClick={() => navigate('/recently-deleted')}
+                last
+              />
+            </Card>
+          </>
+        )}
+
         {/* APP INFO */}
         <SectionTitle label="App Info" />
         <Card>
@@ -480,14 +497,16 @@ export default function Settings() {
               </div>
             </div>
           )}
-          <Row
-            icon={RefreshCw}
-            iconColor="text-gray-400"
-            label="Backup & Restore"
-            value="Export or import your data"
-            onClick={() => navigate('/backup')}
-            last
-          />
+          {user?.uid !== 'demo_user' && (
+            <Row
+              icon={RefreshCw}
+              iconColor="text-gray-400"
+              label="Backup & Restore"
+              value="Export or import your data"
+              onClick={() => navigate('/backup')}
+              last
+            />
+          )}
         </Card>
 
         {/* DANGER ZONE */}
@@ -504,8 +523,8 @@ export default function Settings() {
           )}
           <Row
             icon={LogOut}
-            label="Sign Out"
-            onClick={handleSignOut}
+            label={user?.uid === 'demo_user' ? 'Exit demo' : 'Sign Out'}
+            onClick={user?.uid === 'demo_user' ? async () => { await useAppStore.getState().exitDemoMode(); navigate('/login'); } : handleSignOut}
             danger
             last
           />
