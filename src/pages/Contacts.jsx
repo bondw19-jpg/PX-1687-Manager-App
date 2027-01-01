@@ -5,6 +5,7 @@ import DesktopPageHeader from '../components/DesktopPageHeader';
 import { useAppStore } from '../store/appStore';
 import { openPrintWindow, statsRowHtml } from '../lib/printReport';
 import { toast, confirmDialog } from '../lib/uiDialog';
+import { liveItems } from '../lib/softDelete';
 
 const CONTACT_ICONS = {
   building: '🏢',
@@ -119,7 +120,8 @@ function ContactModal({ contact, onClose, onSave }) {
 }
 
 export default function Contacts() {
-  const { contacts, addContact, updateContact, deleteContact } = useAppStore();
+  const { contacts: allContacts, addContact, updateContact, deleteContact } = useAppStore();
+  const contacts = liveItems(allContacts);
   const [search, setSearch] = useState('');
   const [showAdd, setShowAdd] = useState(false);
   const [editContact, setEditContact] = useState(null);

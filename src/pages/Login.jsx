@@ -43,6 +43,8 @@ export default function Login() {
     return () => { cancelled = true; };
   }, []);
 
+  const demoEnabled = import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO === 'true';
+
   const friendlyError = (code) => {
     switch (code) {
       case 'auth/user-not-found':
@@ -52,9 +54,9 @@ export default function Login() {
       case 'auth/weak-password':        return 'Password must be at least 6 characters.';
       case 'auth/invalid-email':        return 'Please enter a valid email address.';
       case 'auth/too-many-requests':    return 'Too many attempts. Please wait a moment.';
-      case 'auth/not-configured':       return 'Firebase Auth not set up yet. Use Demo Login below.';
-      case 'auth/network-request-failed': return 'No internet connection. Use Demo Login.';
-      default: return 'Sign in failed. Use Demo Login to continue without an account.';
+      case 'auth/not-configured':       return demoEnabled ? 'Firebase Auth not set up yet. Use Demo Login below.' : 'Firebase Auth is not set up yet.';
+      case 'auth/network-request-failed': return demoEnabled ? 'No internet connection. Use Demo Login.' : 'No internet connection.';
+      default: return demoEnabled ? 'Sign in failed. Use Demo Login to continue without an account.' : 'Sign in failed. Please try again.';
     }
   };
 
@@ -222,6 +224,7 @@ export default function Login() {
 
   // ── Demo Login (no account needed) ────────────────────────────────────────
   const handleDemoLogin = () => {
+    if (!demoEnabled) return;
     setUser({ uid: 'demo_user', email: 'demo@px1687.com', name: 'Bond', role: 'manager', storeId: 'store_1687' });
     navigate('/');
   };
@@ -350,18 +353,20 @@ export default function Login() {
           </button>
         </p>
 
-        {/* Divider */}
-        <div className="flex items-center gap-3 my-4">
-          <div className="flex-1 h-px bg-gray-100"/>
-          <span className="text-xs text-gray-400">or</span>
-          <div className="flex-1 h-px bg-gray-100"/>
-        </div>
+        {demoEnabled && (
+          <>
+            <div className="flex items-center gap-3 my-4">
+              <div className="flex-1 h-px bg-gray-100"/>
+              <span className="text-xs text-gray-400">or</span>
+              <div className="flex-1 h-px bg-gray-100"/>
+            </div>
 
-        {/* Demo Login */}
-        <button onClick={handleDemoLogin}
-          className="w-full border-2 border-primary text-primary py-3 rounded-xl font-semibold text-sm hover:bg-red-50 transition-colors">
-          🐼 Demo Login (Manager Preview)
-        </button>
+            <button onClick={handleDemoLogin}
+              className="w-full border-2 border-primary text-primary py-3 rounded-xl font-semibold text-sm hover:bg-red-50 transition-colors">
+              🐼 Demo Login (Manager Preview)
+            </button>
+          </>
+        )}
       </div>
 
       <p className="text-white/50 text-xs mt-6 text-center">

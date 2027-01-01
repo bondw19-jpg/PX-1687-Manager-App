@@ -14,6 +14,12 @@ import {
   ratingLabel, scoreInterview,
 } from '../lib/interviewContent';
 import { toast } from '../lib/uiDialog';
+import { parseLocalDate } from '../lib/localDate';
+import { liveItems } from '../lib/softDelete';
+
+function interviewSortTime(item) {
+  return parseLocalDate(item?.createdAt || item?.date)?.getTime() || 0;
+}
 
 const STATUS_CLASS = {
   gray:   'bg-gray-100 text-gray-700',
@@ -332,8 +338,8 @@ function CandidateDetail({ candidate, interviews, onBack, onEdit, onArchive, onR
   const { archiveInterview, restoreInterview } = useAppStore();
   const [showArchivedIvs, setShowArchivedIvs] = useState(false);
   const all = interviews
-    .filter(i => i.candidateId === candidate.id)
-    .sort((a, b) => new Date(b.createdAt || b.date) - new Date(a.createdAt || a.date));
+    .filter(i => i.candidateId === candidate.id && !i.deleted)
+    .sort((a, b) => interviewSortTime(b) - interviewSortTime(a));
   const archivedCount = all.filter(i => i.archived).length;
   const list = all.filter(i => showArchivedIvs ? i.archived : !i.archived);
 
@@ -500,18 +506,18 @@ export default function Interviews() {
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (candidates || [])
+    return liveItems(candidates || [])
       .filter(c => showArchived ? c.archived : !c.archived)
       .filter(c => !q || (c.name || '').toLowerCase().includes(q) || (c.position || '').toLowerCase().includes(q))
       .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
   }, [candidates, search, showArchived]);
 
   const activeInterviewsFor = (candidateId) =>
-    interviews.filter(i => i.candidateId === candidateId && !i.archived);
+    liveItems(interviews).filter(i => i.candidateId === candidateId && !i.archived);
 
   const latestRecommendation = (candidateId) => {
     const list = activeInterviewsFor(candidateId)
-      .sort((a, b) => new Date(b.createdAt || b.date) - new Date(a.createdAt || a.date));
+      .sort((a, b) => interviewSortTime(b) - interviewSortTime(a));
     if (list.length === 0) return null;
     return scoreInterview(list[0].ratings);
   };

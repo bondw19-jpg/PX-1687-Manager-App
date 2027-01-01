@@ -18,6 +18,7 @@ import {
 } from '../lib/attendancePoints';
 import { openPrintWindow, statsRowHtml, badgeHtml, disciplineColor, disciplineLabel } from '../lib/printReport';
 import { toast, confirmDialog } from '../lib/uiDialog';
+import { liveItems, liveCallIns } from '../lib/softDelete';
 
 const POSITIONS = ['All Positions', 'FOH', 'BOH', 'Cook', 'Shift Lead', 'Manager'];
 const POSITION_COLORS = {
@@ -302,7 +303,9 @@ function ViewAssociateModal({ associate, onClose }) {
 }
 
 export default function Associates() {
-  const { associates, addAssociate, updateAssociate, deleteAssociate, callIns, workFiles, saveWorkFile } = useAppStore();
+  const { associates: allAssociates, addAssociate, updateAssociate, deleteAssociate, callIns: allCallIns, workFiles, saveWorkFile } = useAppStore();
+  const associates = liveItems(allAssociates);
+  const callIns = liveCallIns(allCallIns, allAssociates);
   const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All Status');
@@ -381,7 +384,7 @@ export default function Associates() {
     .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
 
   const handleDelete = async (id) => {
-    const ok = await confirmDialog({ title: 'Delete this associate?', confirmText: 'Delete', danger: true });
+    const ok = await confirmDialog({ title: 'Delete this associate?', message: 'They will move to Recently deleted. Their call-ins and work file stay saved and come back if you restore them.', confirmText: 'Delete', danger: true });
     if (ok) deleteAssociate(id);
   };
 

@@ -21,6 +21,7 @@ import Header from '../components/Header';
 import DesktopPageHeader from '../components/DesktopPageHeader';
 import { useAppStore } from '../store/appStore';
 import { toast, confirmDialog } from '../lib/uiDialog';
+import { liveItems } from '../lib/softDelete';
 
 // ─── denominations ────────────────────────────────────────────────────────────
 // Standard change-order denominations. unitCents keeps all money math in
@@ -331,7 +332,8 @@ function AddOrderModal({ onClose, onSave }) {
 // ─── page ─────────────────────────────────────────────────────────────────────
 
 export default function ChangeOrders() {
-  const { changeOrders, addChangeOrder, receiveChangeOrder, unreceiveChangeOrder, deleteChangeOrder } = useAppStore();
+  const { changeOrders: allChangeOrders, addChangeOrder, receiveChangeOrder, unreceiveChangeOrder, deleteChangeOrder } = useAppStore();
+  const changeOrders = liveItems(allChangeOrders);
   const [showModal, setShowModal] = useState(false);
   const [view,      setView]      = useState('upcoming'); // 'upcoming' | 'past'
   const [search,    setSearch]    = useState('');

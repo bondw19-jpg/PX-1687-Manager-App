@@ -1,6 +1,7 @@
 import { loadOrCreateMemberProfile } from './memberRoles';
 import { normalizeUserProfile } from './roles';
 import { notifySaveError, notifySaveSuccess } from './saveToast';
+import { cloudDocsToChecklistMap, mergeChecklists } from './checklistMerge';
 // firestoreSync.js
 // ─────────────────────────────────────────────────────────────────────────────
 // Loaded dynamically the first time the user connects Firebase.
@@ -284,12 +285,18 @@ export async function fsDeletePrivateItem(collName, id, uidOverride) {
 
 // ── Checklist & WorkFile (special-shape shared docs) ─────────────────────────
 
-export async function fsSaveChecklist(date, shift, items) {
+export async function fsSaveChecklist(date, shift, items, updatedAt) {
   try {
     const { setDoc, serverTimestamp, doc } = await import('firebase/firestore');
     const db = await getDb();
     const ref = doc(db, 'stores', STORE_ID, 'checklists', `${date}_${shift}`);
-    await setDoc(ref, { date, shift, items, _updatedAt: serverTimestamp() });
+    await setDoc(ref, {
+      date,
+      shift,
+      items,
+      updatedAt: updatedAt || new Date().toISOString(),
+      _updatedAt: serverTimestamp(),
+    });
     notifySaveSuccess();
   } catch (e) {
     console.warn(`[FS] saveChecklist(${date}/${shift}):`, e?.code || e?.message);
@@ -877,6 +884,16 @@ export async function initFirestoreSync(set, get) {
     // workFiles (shared)
     _unsubscribers.push(
       subscribeWorkFiles((map) => set({ workFiles: map }))
+    );
+
+    // checklists (shared) — previously written but never subscribed, so phones
+    // could not see each other's shift-checklist progress.
+    _unsubscribers.push(
+      subscribeCollection('checklists', (docs) => {
+        const cloudMap = cloudDocsToChecklistMap(docs);
+        const merged = mergeChecklists(get().checklists, cloudMap);
+        set({ checklists: merged });
+      })
     );
 
     // customChecklists (shared)

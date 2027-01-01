@@ -3,12 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import {
   User, Lock, Store, Info, LogOut, ChevronRight,
   Check, X, Eye, EyeOff, Pencil, Shield, Wifi, WifiOff,
-  RefreshCw, AlertTriangle, Trash2
+  RefreshCw, AlertTriangle, Trash2, Archive
 } from 'lucide-react';
 import Header from '../components/Header';
 import DesktopPageHeader from '../components/DesktopPageHeader';
 import { useAppStore } from '../store/appStore';
-import { getRoleShortLabel, isAdminUser } from '../lib/roles';
+import { getRoleShortLabel, isAdminUser, isManagerUser } from '../lib/roles';
 import { confirmDialog } from '../lib/uiDialog';
 const APP_VERSION = '2.1.0';
 
@@ -309,6 +309,7 @@ export default function Settings() {
   const { user, setUser, storeName, setStoreName, dbMode, dbReady, dbConnecting } = useAppStore();
 
   const isAdmin  = isAdminUser(user);
+  const isManager = isManagerUser(user);
   const roleLabel = user?.roleLabel || getRoleShortLabel(user?.role, user?.email);
   const isReal   = user && user.uid && user.uid !== 'demo_user';
   const initial  = user?.name?.[0]?.toUpperCase() || user?.email?.[0]?.toUpperCase() || '?';
@@ -433,6 +434,22 @@ export default function Settings() {
                 label="Store Name"
                 value={storeName}
                 onClick={() => setModal('storeName')}
+                last
+              />
+            </Card>
+          </>
+        )}
+
+        {isManager && (
+          <>
+            <SectionTitle label="Data" />
+            <Card>
+              <Row
+                icon={Archive}
+                iconColor="text-primary"
+                label="Recently deleted"
+                value="Restore associates, call-ins, notes, and tasks"
+                onClick={() => navigate('/recently-deleted')}
                 last
               />
             </Card>

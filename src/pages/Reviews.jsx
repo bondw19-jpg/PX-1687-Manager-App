@@ -6,6 +6,7 @@ import DesktopPageHeader from '../components/DesktopPageHeader';
 import { useAppStore } from '../store/appStore';
 import { openPrintWindow, statsRowHtml, starsHtml } from '../lib/printReport';
 import { toast, confirmDialog } from '../lib/uiDialog';
+import { liveItems } from '../lib/softDelete';
 
 const REVIEW_CATS = ['Attendance', 'Attitude', 'Performance', 'Teamwork', 'Food Safety'];
 
@@ -139,7 +140,9 @@ function ReviewModal({ review, associates, onClose, onSave }) {
 }
 
 export default function Reviews() {
-  const { reviews, addReview, updateReview, deleteReview, associates } = useAppStore();
+  const { reviews: allReviews, addReview, updateReview, deleteReview, associates: allAssociates } = useAppStore();
+  const reviews = liveItems(allReviews);
+  const associates = liveItems(allAssociates);
   const [search, setSearch] = useState('');
   const [showAdd, setShowAdd] = useState(false);
   const [editReview, setEditReview] = useState(null);

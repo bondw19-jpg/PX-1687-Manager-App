@@ -19,6 +19,7 @@ import {
   isCalledInAbsence,
 } from '../lib/attendancePoints';
 import { todayLocalDate, currentLocalMonth } from '../lib/localDate';
+import { liveItems, liveCallIns } from '../lib/softDelete';
 
 const PREVIEW_URL = 'https://4173-il9welzg75eglof37wb6r-ea026bf9.sandbox.novita.ai';
 
@@ -189,7 +190,10 @@ function EventDetailModal({ event, onClose }) {
 // ── Dashboard ─────────────────────────────────────────────────────────────────
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { associates, callIns, teamEvents, teamNotes, myEvents, dbReady, dbMode, user } = useAppStore();
+  const { associates: allAssociates, callIns: allCallIns, teamEvents, teamNotes: allTeamNotes, myEvents, dbReady, dbMode, user } = useAppStore();
+  const associates = liveItems(allAssociates);
+  const callIns = liveCallIns(allCallIns, allAssociates);
+  const teamNotes = liveItems(allTeamNotes);
 
   const [selectedEvent, setSelectedEvent] = useState(null);
 

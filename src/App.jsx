@@ -31,6 +31,7 @@ const Login         = lazy(() => import('./pages/Login'));
 const AdminPage     = lazy(() => import('./pages/AdminPage'));
 const Settings      = lazy(() => import('./pages/Settings'));
 const ChangeOrders  = lazy(() => import('./pages/ChangeOrders'));
+const RecentlyDeleted = lazy(() => import('./pages/RecentlyDeleted'));
 
 // ── Loading spinner ───────────────────────────────────────────────────────────
 function LoadingSpinner() {
@@ -282,6 +283,7 @@ export default function App() {
                   <Route path="/backup"        element={<PrivatePage authReady={authReady} path="/backup"><BackupManager /></PrivatePage>} />
                   <Route path="/admin"         element={<PrivatePage authReady={authReady} path="/admin"><AdminPage /></PrivatePage>} />
                   <Route path="/settings"      element={<PrivatePage authReady={authReady} path="/settings"><Settings /></PrivatePage>} />
+                  <Route path="/recently-deleted" element={<PrivatePage authReady={authReady} path="/recently-deleted"><RecentlyDeleted /></PrivatePage>} />
                   <Route path="*"             element={<Navigate to="/" replace />} />
                 </Routes>
               </Suspense>

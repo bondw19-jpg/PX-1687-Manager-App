@@ -28,6 +28,13 @@ import {
   getCallInDisplayLabel,
 } from '../lib/attendancePoints';
 import { todayLocalDate, isFutureLocalDate } from '../lib/localDate';
+import { checklistItems } from '../lib/checklistMerge';
+import { mergeWorkFileRows } from '../lib/workFileMerge';
+import {
+  liveWorkFileRows,
+  makeRestorePatch,
+  makeSoftDeletePatch,
+} from '../lib/softDelete';
 
 // Returns only the first name (first word) from a full name string
 function firstName(str) {
@@ -192,6 +199,25 @@ export const useAppStore = create(
             .then(({ fsSaveWorkFile }) => fsSaveWorkFile(associateId, fileData))
             .catch(() => {});
         }
+      };
+
+      const stampDelete = () => makeSoftDeletePatch(get().user);
+      const stampRestore = () => makeRestorePatch();
+
+      const softDeleteShared = (stateKey, coll, id) => {
+        const patch = stampDelete();
+        set(s => ({
+          [stateKey]: (s[stateKey] || []).map(item => item.id === id ? { ...item, ...patch } : item),
+        }));
+        fsUpdate(coll, id, patch);
+      };
+
+      const restoreShared = (stateKey, coll, id) => {
+        const patch = stampRestore();
+        set(s => ({
+          [stateKey]: (s[stateKey] || []).map(item => item.id === id ? { ...item, ...patch } : item),
+        }));
+        fsUpdate(coll, id, patch);
       };
 
       const syncUniformCheckWorkFile = (check, previousCheck) => {
@@ -429,24 +455,48 @@ export const useAppStore = create(
         fsUpdate('associates', id, d);
       },
       deleteAssociate: (id) => {
-        set(s => ({ associates: s.associates.filter(a => a.id !== id) }));
-        fsDel('associates', id);
+        // Soft-delete the associate only. Call-ins and the work file stay stored
+        // and come back together when the associate is restored.
+        softDeleteShared('associates', 'associates', id);
       },
 
       // ── Work Files (SHARED — synced to Firestore when connected) ─────────
       workFiles: {},
       saveWorkFile: (associateId, fileData) => {
         const u = get().user;
+        const latest = get().workFiles[associateId] || { rows: [] };
+        const incomingRows = Array.isArray(fileData?.rows) ? fileData.rows : (latest.rows || []);
+        const openedRowIds = fileData?.openedRowIds || incomingRows.map(r => r.id);
+        const mergedRows = mergeWorkFileRows({
+          latestRows: latest.rows || [],
+          openedRowIds,
+          editedRows: incomingRows,
+          deletedRowIds: fileData?.deletedRowIds || [],
+          deletedRows: fileData?.deletedRows || [],
+        });
         const enriched = {
+          ...latest,
           ...fileData,
+          rows: mergedRows,
           savedBy: u ? { uid: u.uid, name: firstName(u.name || u.email?.split('@')[0]) } : null,
         };
-        set(s => ({ workFiles: { ...s.workFiles, [associateId]: enriched } }));
-        if (get().dbMode === 'firestore') {
-          import('../lib/firestoreSync')
-            .then(({ fsSaveWorkFile }) => fsSaveWorkFile(associateId, enriched))
-            .catch(() => {});
-        }
+        delete enriched.openedRowIds;
+        delete enriched.deletedRowIds;
+        delete enriched.deletedRows;
+        saveWorkFileState(associateId, enriched);
+      },
+      restoreWorkFileRow: (associateId, rowId) => {
+        const existing = get().workFiles[associateId];
+        if (!existing) return;
+        const patch = stampRestore();
+        const rows = (existing.rows || []).map(r => String(r.id) === String(rowId) ? { ...r, ...patch } : r);
+        saveWorkFileState(associateId, { ...existing, rows, savedAt: new Date().toISOString() });
+      },
+      permanentlyDeleteWorkFileRow: (associateId, rowId) => {
+        const existing = get().workFiles[associateId];
+        if (!existing) return;
+        const rows = (existing.rows || []).filter(r => String(r.id) !== String(rowId));
+        saveWorkFileState(associateId, { ...existing, rows, savedAt: new Date().toISOString() });
       },
 
       // ── Call-Ins ──────────────────────────────────────────────────────────
@@ -502,26 +552,21 @@ export const useAppStore = create(
       },
       deleteCallIn: (id) => {
         const callIn = get().callIns.find(c => c.id === id);
-        set(s => ({ callIns: s.callIns.filter(c => c.id !== id) }));
-        fsDel('callIns', id);
+        softDeleteShared('callIns', 'callIns', id);
 
         if (callIn?.associateId) {
           const existing = get().workFiles[callIn.associateId];
           if (existing?.rows?.length) {
-            const toRemove = findWorkFileRowsForDeletedCallIn(existing.rows, callIn);
+            const toRemove = findWorkFileRowsForDeletedCallIn(liveWorkFileRows(existing.rows), callIn);
             if (toRemove.length > 0) {
               const removeIds = new Set(toRemove.map(r => r.id));
+              const patch = stampDelete();
               const updatedFile = {
                 ...existing,
-                rows: existing.rows.filter(r => !removeIds.has(r.id)),
+                rows: existing.rows.map(r => removeIds.has(r.id) ? { ...r, ...patch, callInId: r.callInId || callIn.id } : r),
                 savedAt: new Date().toISOString(),
               };
-              set(s => ({ workFiles: { ...s.workFiles, [callIn.associateId]: updatedFile } }));
-              if (get().dbMode === 'firestore') {
-                import('../lib/firestoreSync')
-                  .then(({ fsSaveWorkFile }) => fsSaveWorkFile(callIn.associateId, updatedFile))
-                  .catch(() => {});
-              }
+              saveWorkFileState(callIn.associateId, updatedFile);
             }
           }
         }
@@ -609,8 +654,7 @@ export const useAppStore = create(
         fsUpdate('lendBorrow', id, d);
       },
       deleteLendBorrow: (id) => {
-        set(s => ({ lendBorrow: s.lendBorrow.filter(r => r.id !== id) }));
-        fsDel('lendBorrow', id);
+        softDeleteShared('lendBorrow', 'lendBorrow', id);
       },
 
       // ── Loomis Change Orders (SHARED) ─────────────────────────────────────
@@ -648,8 +692,7 @@ export const useAppStore = create(
         fsUpdate('changeOrders', id, d);
       },
       deleteChangeOrder: (id) => {
-        set(s => ({ changeOrders: s.changeOrders.filter(o => o.id !== id) }));
-        fsDel('changeOrders', id);
+        softDeleteShared('changeOrders', 'changeOrders', id);
       },
 
       // ── Calendar ──────────────────────────────────────────────────────────
@@ -690,15 +733,18 @@ export const useAppStore = create(
       checklistDefaults: { opening: openingChecklist, mid: midChecklist, closing: closingChecklist },
       getChecklist: (date, shift) => {
         const key = `${date}_${shift}`;
-        if (get().checklists[key]) return get().checklists[key];
+        const stored = get().checklists[key];
+        if (stored) return checklistItems(stored);
         const defaults = shift === 'opening' ? openingChecklist : shift === 'mid' ? midChecklist : closingChecklist;
         return defaults.map((text, i) => ({ id: i, text, checked: false }));
       },
       saveChecklist: (date, shift, items) => {
-        set(s => ({ checklists: { ...s.checklists, [`${date}_${shift}`]: items } }));
+        const updatedAt = new Date().toISOString();
+        const record = { items, updatedAt };
+        set(s => ({ checklists: { ...s.checklists, [`${date}_${shift}`]: record } }));
         if (get().dbMode === 'firestore') {
           import('../lib/firestoreSync')
-            .then(({ fsSaveChecklist }) => fsSaveChecklist(date, shift, items))
+            .then(({ fsSaveChecklist }) => fsSaveChecklist(date, shift, items, updatedAt))
             .catch(() => {});
         }
       },
@@ -719,10 +765,16 @@ export const useAppStore = create(
         }
       },
       deleteCustomChecklist: (id) => {
-        set(s => ({ customChecklists: s.customChecklists.filter(c => c.id !== id) }));
+        const patch = stampDelete();
+        set(s => ({
+          customChecklists: s.customChecklists.map(c => c.id === id ? { ...c, ...patch } : c),
+        }));
         if (get().dbMode === 'firestore') {
           import('../lib/firestoreSync')
-            .then(({ fsDeleteCustomChecklist }) => fsDeleteCustomChecklist(id))
+            .then(({ fsSaveCustomChecklist }) => {
+              const cl = get().customChecklists.find(c => c.id === id);
+              if (cl) fsSaveCustomChecklist(cl);
+            })
             .catch(() => {});
         }
       },
@@ -740,7 +792,7 @@ export const useAppStore = create(
       teamNotes: [], myNotes: [],
       addTeamNote: (n) => {
         const u   = get().user;
-        const doc = { ...n, id: `note_${Date.now()}`, createdAt: new Date().toISOString(), pinned: false, attachments: n.attachments || [],
+        const doc = { ...n, id: `note_${Date.now()}`, createdAt: new Date().toISOString(), pinned: !!n.pinned, attachments: n.attachments || [],
           createdBy: u ? { uid: u.uid, name: firstName(u.name || u.email?.split('@')[0]) } : null };
         // Step 1: add to state immediately (with dataUrl for instant preview)
         set(s => ({ teamNotes: [doc, ...s.teamNotes] }));
@@ -780,14 +832,22 @@ export const useAppStore = create(
         }
       },
       deleteTeamNote: (id) => {
-        set(s => ({ teamNotes: s.teamNotes.filter(n => n.id !== id) }));
-        fsDel('teamNotes', id);
+        softDeleteShared('teamNotes', 'teamNotes', id);
       },
       // myNotes — PRIVATE cloud backup (users/{uid}/myNotes)
       addMyNote: (n) => {
         const owner = getPrivateOwner();
-        if (!owner) return;
-        const doc = { ...n, id: `mynote_${Date.now()}`, createdAt: new Date().toISOString(), pinned: false, attachments: n.attachments || [], ownerUid: owner.uid, ownerEmail: owner.email };
+        const isDemo = get().user?.uid === 'demo_user';
+        if (!owner && !isDemo) return;
+        const doc = {
+          ...n,
+          id: `mynote_${Date.now()}`,
+          createdAt: new Date().toISOString(),
+          pinned: !!n.pinned,
+          attachments: n.attachments || [],
+          ownerUid: owner?.uid || 'demo_user',
+          ownerEmail: owner?.email || get().user?.email || null,
+        };
         // Step 1 & 2: state update + immediate Firestore write (no dataUrl)
         set(s => ({ myNotes: [doc, ...s.myNotes] }));
         fsWritePrivate('myNotes', doc.id, doc);
@@ -825,8 +885,9 @@ export const useAppStore = create(
         }
       },
       deleteMyNote: (id) => {
-        set(s => ({ myNotes: s.myNotes.filter(n => n.id !== id) }));
-        fsDelPrivate('myNotes', id);
+        const patch = stampDelete();
+        set(s => ({ myNotes: s.myNotes.map(n => n.id === id ? { ...n, ...patch } : n) }));
+        fsUpdatePrivate('myNotes', id, patch);
       },
 
       // ── Reviews ───────────────────────────────────────────────────────────
@@ -841,8 +902,7 @@ export const useAppStore = create(
         fsUpdate('reviews', id, d);
       },
       deleteReview: (id) => {
-        set(s => ({ reviews: s.reviews.filter(r => r.id !== id) }));
-        fsDel('reviews', id);
+        softDeleteShared('reviews', 'reviews', id);
       },
 
       // ── Candidates & Interviews ───────────────────────────────────────────
@@ -913,6 +973,9 @@ export const useAppStore = create(
         set(s => ({ interviews: (s.interviews || []).map(i => i.id === id ? { ...i, ...payload } : i) }));
         fsUpdate('interviews', id, payload);
       },
+      deleteInterview: (id) => {
+        softDeleteShared('interviews', 'interviews', id);
+      },
 
       // ── Tasks ─────────────────────────────────────────────────────────────
       tasks: [],
@@ -926,8 +989,7 @@ export const useAppStore = create(
         fsUpdate('tasks', id, d);
       },
       deleteTask: (id) => {
-        set(s => ({ tasks: s.tasks.filter(t => t.id !== id) }));
-        fsDel('tasks', id);
+        softDeleteShared('tasks', 'tasks', id);
       },
 
       // ── Uniforms ──────────────────────────────────────────────────────────
@@ -958,8 +1020,7 @@ export const useAppStore = create(
       },
       deleteUniformCheck: (id) => {
         const previous = (get().uniforms || []).find(r => r.id === id) || null;
-        set(s => ({ uniforms: (s.uniforms || []).filter(r => r.id !== id) }));
-        fsDel('uniforms', id);
+        softDeleteShared('uniforms', 'uniforms', id);
         if (previous) syncUniformCheckWorkFile({ ...previous, issueType: 'compliant', status: 'compliant' }, previous);
       },
       addUniformInventoryItem: (entry) => {
@@ -1098,8 +1159,7 @@ export const useAppStore = create(
         fsUpdate('contacts', id, d);
       },
       deleteContact: (id) => {
-        set(s => ({ contacts: s.contacts.filter(c => c.id !== id) }));
-        fsDel('contacts', id);
+        softDeleteShared('contacts', 'contacts', id);
       },
 
       // ── Announcements ─────────────────────────────────────────────────────
@@ -1110,8 +1170,128 @@ export const useAppStore = create(
         fsWrite('announcements', doc.id, doc);
       },
       deleteAnnouncement: (id) => {
-        set(s => ({ announcements: s.announcements.filter(a => a.id !== id) }));
-        fsDel('announcements', id);
+        softDeleteShared('announcements', 'announcements', id);
+      },
+
+      // ── 5P7A local cache (survives reload / offline) ──────────────────────
+      dailyPlans: {},
+      saveDailyPlanLocal: (date, data) => {
+        if (!date) return;
+        const updatedAt = data?.updatedAt || new Date().toISOString();
+        set(s => ({
+          dailyPlans: {
+            ...(s.dailyPlans || {}),
+            [date]: {
+              points: data?.points || {},
+              actions: data?.actions || {},
+              updatedAt,
+            },
+          },
+        }));
+      },
+
+      // ── Recently deleted (restore / admin permanent delete) ───────────────
+      restoreDeleted: (kind, id, extra = {}) => {
+        const patch = stampRestore();
+        if (kind === 'workFileRow') {
+          get().restoreWorkFileRow(extra.associateId, id);
+          return;
+        }
+        if (kind === 'myNotes') {
+          set(s => ({ myNotes: (s.myNotes || []).map(n => n.id === id ? { ...n, ...patch } : n) }));
+          fsUpdatePrivate('myNotes', id, patch);
+          return;
+        }
+        if (kind === 'customChecklists') {
+          set(s => ({
+            customChecklists: (s.customChecklists || []).map(c => c.id === id ? { ...c, ...patch } : c),
+          }));
+          const cl = get().customChecklists.find(c => c.id === id);
+          if (cl && get().dbMode === 'firestore') {
+            import('../lib/firestoreSync').then(({ fsSaveCustomChecklist }) => fsSaveCustomChecklist(cl)).catch(() => {});
+          }
+          return;
+        }
+        if (kind === 'callIns') {
+          restoreShared('callIns', 'callIns', id);
+          const callIn = get().callIns.find(c => c.id === id);
+          if (callIn?.associateId) {
+            const existing = get().workFiles[callIn.associateId];
+            if (existing?.rows?.length) {
+              const rows = existing.rows.map(r => (
+                r.deleted && (r.callInId === id || findWorkFileRowsForDeletedCallIn([r], callIn).length)
+                  ? { ...r, ...patch }
+                  : r
+              ));
+              saveWorkFileState(callIn.associateId, { ...existing, rows, savedAt: new Date().toISOString() });
+            }
+          }
+          return;
+        }
+        const collMap = {
+          associates: 'associates',
+          teamNotes: 'teamNotes',
+          tasks: 'tasks',
+          announcements: 'announcements',
+          reviews: 'reviews',
+          contacts: 'contacts',
+          interviews: 'interviews',
+          changeOrders: 'changeOrders',
+          uniforms: 'uniforms',
+          lendBorrow: 'lendBorrow',
+        };
+        if (collMap[kind]) restoreShared(kind, collMap[kind], id);
+      },
+      permanentlyDelete: (kind, id, extra = {}) => {
+        if (kind === 'workFileRow') {
+          get().permanentlyDeleteWorkFileRow(extra.associateId, id);
+          return;
+        }
+        if (kind === 'myNotes') {
+          set(s => ({ myNotes: (s.myNotes || []).filter(n => n.id !== id) }));
+          fsDelPrivate('myNotes', id);
+          return;
+        }
+        if (kind === 'customChecklists') {
+          set(s => ({ customChecklists: (s.customChecklists || []).filter(c => c.id !== id) }));
+          if (get().dbMode === 'firestore') {
+            import('../lib/firestoreSync').then(({ fsDeleteCustomChecklist }) => fsDeleteCustomChecklist(id)).catch(() => {});
+          }
+          return;
+        }
+        if (kind === 'associates') {
+          const callInIds = (get().callIns || []).filter(c => c.associateId === id).map(c => c.id);
+          set(s => ({
+            associates: (s.associates || []).filter(a => a.id !== id),
+            callIns: (s.callIns || []).filter(c => c.associateId !== id),
+          }));
+          fsDel('associates', id);
+          callInIds.forEach(cid => fsDel('callIns', cid));
+          if (get().workFiles?.[id] && get().dbMode === 'firestore') {
+            import('../lib/firestoreSync').then(({ fsDeleteItem }) => fsDeleteItem('workFiles', id)).catch(() => {});
+          }
+          set(s => {
+            const next = { ...(s.workFiles || {}) };
+            delete next[id];
+            return { workFiles: next };
+          });
+          return;
+        }
+        const collMap = {
+          callIns: 'callIns',
+          teamNotes: 'teamNotes',
+          tasks: 'tasks',
+          announcements: 'announcements',
+          reviews: 'reviews',
+          contacts: 'contacts',
+          interviews: 'interviews',
+          changeOrders: 'changeOrders',
+          uniforms: 'uniforms',
+          lendBorrow: 'lendBorrow',
+        };
+        if (!collMap[kind]) return;
+        set(s => ({ [kind]: (s[kind] || []).filter(item => item.id !== id) }));
+        fsDel(collMap[kind], id);
       },
 
       // ── Firebase sync status ──────────────────────────────────────────────
@@ -1143,7 +1323,7 @@ export const useAppStore = create(
     {
       name: 'panda-manager-storage',
       storage: createBackupStorage(),
-      version: 11,
+      version: 12,
       migrate: (persistedState, fromVersion) => {
         const state = { ...(persistedState || {}) };
         if ((fromVersion ?? -1) < 1) {
@@ -1198,6 +1378,9 @@ export const useAppStore = create(
         if ((fromVersion ?? -1) < 11) {
           if (!Array.isArray(state.uniformStockMoves)) state.uniformStockMoves = [];
         }
+        if ((fromVersion ?? -1) < 12) {
+          if (!state.dailyPlans || typeof state.dailyPlans !== 'object') state.dailyPlans = {};
+        }
         return state;
       },
       merge: (persisted, current) => ({
@@ -1224,6 +1407,8 @@ export const useAppStore = create(
         checklists:       (persisted?.checklists && typeof persisted.checklists === 'object') ? persisted.checklists : current.checklists,
         workFiles:        (persisted?.workFiles  && typeof persisted.workFiles  === 'object') ? persisted.workFiles  : current.workFiles,
         customChecklists: Array.isArray(persisted?.customChecklists) ? persisted.customChecklists : current.customChecklists,
+        dailyPlans: (persisted?.dailyPlans && typeof persisted.dailyPlans === 'object') ? persisted.dailyPlans : current.dailyPlans,
+        myNotes: persisted?.user?.uid === 'demo_user' && Array.isArray(persisted?.myNotes) ? persisted.myNotes : current.myNotes,
       }),
       partialize: (state) => {
         // Strip base64 dataUrl from note attachments before writing to
@@ -1266,6 +1451,8 @@ export const useAppStore = create(
           uniformStockMoves: state.uniformStockMoves,
           contacts:      state.contacts,
           announcements: state.announcements,
+          dailyPlans:    state.dailyPlans,
+          ...(state.user?.uid === 'demo_user' ? { myNotes: stripDataUrls(state.myNotes) } : {}),
         };
       },
     }

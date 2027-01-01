@@ -10,6 +10,7 @@ import { openPrintWindow, statsRowHtml } from '../lib/printReport';
 import { colorOptionsFor, displayUniformMeta, normalizeUniformSize } from '../lib/uniformSku';
 import { todayLocalDate } from '../lib/localDate';
 import { toast, confirmDialog } from '../lib/uiDialog';
+import { liveItems } from '../lib/softDelete';
 import { isAdminUser } from '../lib/roles';
 import {
   buildUniformView,
@@ -388,11 +389,14 @@ function ReturnModal({ record, locations, onClose }) {
 function Uniforms() {
   const store = useAppStore();
   const {
-    uniforms = [], uniformInventory = [], managerUniformStock = [], associateUniformItems = [],
-    uniformStockMoves = [], associates = [], storeName, user,
+    uniforms: allUniforms = [], uniformInventory = [], managerUniformStock = [], associateUniformItems = [],
+    uniformStockMoves = [], associates: allAssociates = [], storeName, user,
     deleteUniformCheck, deleteUniformStockLine, deleteAssociateUniformItem,
     markUniformAssociateStatus, convertLegacyUniformRecords,
   } = store;
+
+  const uniforms = liveItems(allUniforms);
+  const associates = liveItems(allAssociates);
 
   const view = useMemo(() => buildUniformView({
     uniformInventory, managerUniformStock, associateUniformItems, associates, uniformStockMoves,
