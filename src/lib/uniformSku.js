@@ -17,10 +17,39 @@ export const colorOptionsFor = (item) => ITEM_COLORS[item] || [];
 
 const norm = (v) => String(v || '').trim().toLowerCase();
 
+/** Empty size and "One Size" are the same SKU. */
+export function normalizeUniformSize(size) {
+  const raw = String(size || '').trim();
+  if (!raw) return 'One Size';
+  if (raw.toLowerCase().replace(/\s+/g, ' ') === 'one size') return 'One Size';
+  return raw;
+}
+
+/** Hats, aprons, and other colorless items never keep a stray color. */
+export function normalizeUniformColor(item, color) {
+  if (colorOptionsFor(item).length === 0) return '';
+  return String(color || '').trim();
+}
+
+export function displayUniformSize(size) {
+  return normalizeUniformSize(size);
+}
+
+export function displayUniformMeta(item, size, color) {
+  const parts = [displayUniformSize(size)];
+  const cleanColor = normalizeUniformColor(item, color);
+  if (cleanColor) parts.push(cleanColor);
+  return parts.join(' · ');
+}
+
 // Stable SKU key from normalized item + size (+ color only when the item has
 // color options). Case- and whitespace-insensitive so capitalization or stray
-// spaces never split one uniform into two rows.
-export const uniformSkuKey = (o) =>
-  colorOptionsFor(o?.item).length > 0
-    ? `${norm(o?.item)}||${norm(o?.size)}||${norm(o?.color)}`
-    : `${norm(o?.item)}||${norm(o?.size)}`;
+// spaces never split one uniform into two rows. Empty size matches One Size.
+export const uniformSkuKey = (o) => {
+  const item = o?.item;
+  const size = normalizeUniformSize(o?.size);
+  const color = normalizeUniformColor(item, o?.color);
+  return colorOptionsFor(item).length > 0
+    ? `${norm(item)}||${norm(size)}||${norm(color)}`
+    : `${norm(item)}||${norm(size)}`;
+};

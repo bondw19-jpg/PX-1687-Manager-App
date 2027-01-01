@@ -420,7 +420,7 @@ export async function batchImportToFirestore(data, uid) {
   // Shared collections
   const SHARED_COLLS = [
     'associates', 'callIns', 'teamEvents',
-    'teamNotes', 'reviews', 'candidates', 'interviews', 'tasks', 'lendBorrow', 'changeOrders', 'uniforms', 'uniformInventory', 'managerUniformStock', 'associateUniformItems', 'contacts', 'announcements',
+    'teamNotes', 'reviews', 'candidates', 'interviews', 'tasks', 'lendBorrow', 'changeOrders', 'uniforms', 'uniformInventory', 'managerUniformStock', 'associateUniformItems', 'uniformStockMoves', 'contacts', 'announcements',
   ];
   for (const coll of SHARED_COLLS) {
     const items = data[coll];
@@ -477,7 +477,7 @@ export async function batchForceToFirestore(data, uid) {
 
   const SHARED_COLLS = [
     'associates', 'callIns', 'teamEvents',
-    'teamNotes', 'reviews', 'candidates', 'interviews', 'tasks', 'lendBorrow', 'changeOrders', 'uniforms', 'uniformInventory', 'managerUniformStock', 'associateUniformItems', 'contacts', 'announcements',
+    'teamNotes', 'reviews', 'candidates', 'interviews', 'tasks', 'lendBorrow', 'changeOrders', 'uniforms', 'uniformInventory', 'managerUniformStock', 'associateUniformItems', 'uniformStockMoves', 'contacts', 'announcements',
   ];
   for (const coll of SHARED_COLLS) {
     const items = data[coll];
@@ -551,7 +551,7 @@ export async function clearAllPrivateData(uid) {
 const SNAPSHOT_COLLS = [
   'associates', 'callIns', 'teamEvents', 'teamNotes', 'reviews',
   'candidates', 'interviews', 'tasks', 'lendBorrow', 'changeOrders',
-  'uniforms', 'uniformInventory', 'managerUniformStock', 'associateUniformItems',
+  'uniforms', 'uniformInventory', 'managerUniformStock', 'associateUniformItems', 'uniformStockMoves',
   'contacts', 'announcements',
 ];
 
@@ -822,6 +822,7 @@ export async function initFirestoreSync(set, get) {
       uniformInventory: 'uniformInventory',
       managerUniformStock: 'managerUniformStock',
       associateUniformItems: 'associateUniformItems',
+      uniformStockMoves: 'uniformStockMoves',
       contacts:      'contacts',
       announcements: 'announcements',
     };
@@ -1001,7 +1002,7 @@ export async function initFirestoreSync(set, get) {
           const data   = parsed?.state ?? parsed;
           const hasData = [
             'associates', 'callIns', 'teamNotes',
-            'reviews', 'candidates', 'interviews', 'tasks', 'lendBorrow', 'changeOrders', 'uniforms', 'uniformInventory', 'managerUniformStock', 'associateUniformItems', 'contacts', 'announcements',
+            'reviews', 'candidates', 'interviews', 'tasks', 'lendBorrow', 'changeOrders', 'uniforms', 'uniformInventory', 'managerUniformStock', 'associateUniformItems', 'uniformStockMoves', 'contacts', 'announcements',
           ].some(k => Array.isArray(data[k]) && data[k].length > 0);
 
           if (hasData) {
