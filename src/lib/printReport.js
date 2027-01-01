@@ -21,6 +21,11 @@ import {
   getRawWindowPoints,
   getWindowCallIns,
   getCleanStreak,
+  getCallInDisplayLabel,
+  TARDY_GRACE_NOTE,
+  PROTECTED_ZERO_POINT_LINE,
+  RECOVERY_120_LINE,
+  POINTS_EXPIRE_LINE,
 } from './attendancePoints.js';
 import { parseLocalDate } from './localDate.js';
 
@@ -404,18 +409,7 @@ export function printAssociateAttendanceReport(associate, allCallIns) {
   }
 
   function getSubtypeLabel(c) {
-    const MAP = {
-      tardy_minor: 'Minor (1–30 min late)', tardy_moderate: 'Moderate (31–60 min late)',
-      tardy_severe: 'Severe (60+ min late)', early_partial: 'Left early (with notice)',
-      early_walkout: 'Left early (without notice)', absence_excused: 'Excused absence',
-      absence_unexcused: 'Unexcused absence', absence_noshow: 'No-Show (no contact)',
-      protected_fmla: 'FMLA / Medical Leave', protected_jury: 'Jury Duty',
-      protected_military: 'Military Service', protected_bereavement: 'Bereavement',
-      protected_healthcode: 'Health Code Related', protected_other: 'Other Protected',
-      emergency_medical: 'Medical Emergency', emergency_accident: 'Accident / Police Report',
-      emergency_family: 'Family Emergency', emergency_discretion: 'Manager Discretion Waiver',
-    };
-    return (c.subtypeId && MAP[c.subtypeId]) ? MAP[c.subtypeId] : (c.type || '—');
+    return getCallInDisplayLabel(c) || c.type || '—';
   }
 
   function disciplineColorCss(pts) {
@@ -564,19 +558,20 @@ export function printAssociateAttendanceReport(associate, allCallIns) {
     <div class="legend">
       <div class="legend-title">Point Values by Incident Type</div>
       <div class="legend-grid">
-        <div class="legend-item">⏰ Tardiness Minor (1–30 min): <strong>0.5 pt</strong></div>
+        <div class="legend-item">⏰ Tardiness Minor (6–30 min): <strong>0.5 pt</strong></div>
+        <div class="legend-item" style="grid-column:1/-1;color:#9a3412">${TARDY_GRACE_NOTE}</div>
         <div class="legend-item">⏰ Tardiness Moderate (31–60 min): <strong>1.0 pt</strong></div>
         <div class="legend-item">⏰ Tardiness Severe (60+ min): <strong>1.5 pts</strong></div>
         <div class="legend-item">🚪 Early Departure (with notice): <strong>1.0 pt</strong></div>
         <div class="legend-item">🚪 Early Departure (no notice): <strong>2.0 pts</strong></div>
-        <div class="legend-item">🚫 Excused Absence: <strong>1.0 pt</strong></div>
+        <div class="legend-item">🚫 Called-in absence: <strong>1.0 pt</strong></div>
         <div class="legend-item">🚫 Unexcused Absence: <strong>2.0 pts</strong></div>
         <div class="legend-item">🚫 No-Show (no contact): <strong>3.0 pts</strong></div>
-        <div class="legend-item">🛡️ FMLA / Jury / Military / Bereavement: <strong>0 pts</strong></div>
+        <div class="legend-item" style="grid-column:1/-1">🛡️ ${PROTECTED_ZERO_POINT_LINE}</div>
         <div class="legend-item">🏥 Emergency (with documentation): <strong>0 pts</strong></div>
         <div class="legend-item">♻️ 60-day clean streak: <strong>−0.5 pt recovery</strong></div>
-        <div class="legend-item">♻️ 120-day clean streak: <strong>−1.0 pt recovery</strong></div>
-        <div class="legend-item" style="grid-column:1/-1;color:#888">All points expire after 6 months on a rolling basis.</div>
+        <div class="legend-item" style="grid-column:1/-1">♻️ ${RECOVERY_120_LINE}</div>
+        <div class="legend-item" style="grid-column:1/-1;color:#888">${POINTS_EXPIRE_LINE}</div>
       </div>
     </div>
 
@@ -587,8 +582,8 @@ export function printAssociateAttendanceReport(associate, allCallIns) {
       </div>
       <p style="font-size:11px;color:#555;margin-bottom:18px">
         I acknowledge that I have reviewed my attendance record for the past 6 months and understand my current standing
-        under the Panda Express Attendance Point System. I understand the point values, the progressive discipline scale,
-        and the recovery bonus for incident-free periods.
+        under the Panda Express Attendance Point System. I understand the point values shown above, including that a
+        called-in absence is recorded, the progressive discipline scale, and the recovery for incident-free periods.
       </p>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px">
         <div>

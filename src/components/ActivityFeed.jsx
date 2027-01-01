@@ -31,7 +31,7 @@ import {
   Info, AlertTriangle, CheckCircle, XCircle,
 } from 'lucide-react';
 import { useAppStore } from '../store/appStore';
-import { getCallInPoints } from '../lib/attendancePoints';
+import { getCallInPoints, getCallInDisplayLabel } from '../lib/attendancePoints';
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
@@ -63,26 +63,6 @@ function fmtDate(str) {
 
 // ─── activity generator ───────────────────────────────────────────────────────
 
-const CALLIN_SUBTYPE_LABELS = {
-  tardy_minor: 'Minor Tardiness (1–30 min)',
-  tardy_moderate: 'Moderate Tardiness (31–60 min)',
-  tardy_severe: 'Severe Tardiness (60+ min)',
-  early_partial: 'Early Departure (with notice)',
-  early_walkout: 'Early Departure (no notice)',
-  absence_excused: 'Excused Absence',
-  absence_unexcused: 'Unexcused Absence',
-  absence_noshow: 'No-Show (no contact)',
-  protected_fmla: 'FMLA / Medical Leave',
-  protected_jury: 'Jury Duty',
-  protected_military: 'Military Service',
-  protected_bereavement: 'Bereavement Leave',
-  protected_healthcode: 'Health Code Related',
-  protected_other: 'Other Protected Absence',
-  emergency_medical: 'Medical Emergency',
-  emergency_accident: 'Accident / Police Report',
-  emergency_family: 'Family Emergency',
-  emergency_discretion: 'Manager Discretion Waiver',
-};
 
 const CAT_ICONS = {
   tardiness: '⏰', early_departure: '🚪', absence: '🚫',
@@ -103,7 +83,7 @@ function generateActivities({
     const d = safeDate(c.createdAt || c.date);
     if (!d || d < cutoff) return;
     const pts = getCallInPoints(c);
-    const subtypeLabel = c.subtypeId ? (CALLIN_SUBTYPE_LABELS[c.subtypeId] || c.subtypeId) : c.type;
+    const subtypeLabel = getCallInDisplayLabel(c) || c.type;
     const catIcon = CAT_ICONS[c.categoryId] || '📋';
     const isZero = (c.points === 0) || c.categoryId === 'protected' || c.categoryId === 'emergency';
     items.push({

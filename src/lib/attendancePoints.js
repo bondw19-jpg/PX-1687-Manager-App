@@ -43,6 +43,10 @@ export const SUBTYPE_POINTS = {
   protected_jury: 0,
   protected_military: 0,
   protected_bereavement: 0,
+  protected_psl: 0,
+  protected_pto: 0,
+  protected_workers_comp: 0,
+  protected_illness_policy: 0,
   protected_healthcode: 0,
   protected_other: 0,
   emergency_medical: 0,
@@ -50,6 +54,44 @@ export const SUBTYPE_POINTS = {
   emergency_family: 0,
   emergency_discretion: 0,
 };
+
+/**
+ * Display labels only. Stored subtype ids stay the same so old records
+ * keep matching (absence_excused still means a 1-pt called-in absence).
+ */
+export const SUBTYPE_DISPLAY_LABELS = {
+  tardy_minor: 'Minor (6–30 min late)',
+  tardy_moderate: 'Moderate (31–60 min late)',
+  tardy_severe: 'Severe (60+ min late)',
+  early_partial: 'Left early (with notice)',
+  early_walkout: 'Left early (without notice)',
+  absence_excused: 'Called-in absence',
+  absence_unexcused: 'Unexcused absence (no call/no show)',
+  absence_noshow: 'No-Show (missed, no contact)',
+  protected_fmla: 'FMLA / Medical Leave',
+  protected_jury: 'Jury Duty / Civic Duty',
+  protected_military: 'Military Service',
+  protected_bereavement: 'Bereavement Leave',
+  protected_psl: 'Paid sick leave (PSL)',
+  protected_pto: 'Approved PTO / vacation',
+  protected_workers_comp: 'Workers’ comp injury',
+  protected_illness_policy: 'Illness Policy send-home',
+  protected_healthcode: 'Health Code Related',
+  protected_other: 'Other Protected (manager approved)',
+  emergency_medical: 'Medical Emergency (w/ records)',
+  emergency_accident: 'Accident / Police Report',
+  emergency_family: 'Family Emergency (documented)',
+  emergency_discretion: 'Manager Discretion Waiver',
+};
+
+export const CALLED_IN_ABSENCE_LABEL = 'Called-in absence';
+export const TARDY_GRACE_NOTE = 'Late 5 minutes or less is not logged.';
+export const EMERGENCY_DOC_HINT = 'Describe the documentation (doctor note, police report, etc.)';
+export const PROTECTED_ZERO_POINT_LINE =
+  'FMLA / Jury / Military / Bereavement / Paid sick leave / Approved PTO / Workers’ comp / Illness Policy: 0 pts';
+export const RECOVERY_120_LINE =
+  '120-day clean streak: −1.0 pt recovery (replaces the 60-day, not added to it)';
+export const POINTS_EXPIRE_LINE = 'All points expire after 6 months on a rolling basis.';
 
 export const DISCIPLINE_LEVELS = [
   { min: 0,   max: 1.9, label: 'Good Standing',         color: 'text-green-700',  bg: 'bg-green-50',  border: 'border-green-200', emoji: '✅', action: 'No action required' },
@@ -78,6 +120,47 @@ export function getCallInPoints(callIn) {
     return SUBTYPE_POINTS[callIn.subtypeId];
   }
   return LEGACY_POINTS_BY_TYPE[callIn.type] ?? 0;
+}
+
+/** True when this record is the 1-pt called-in absence (legacy id absence_excused). */
+export function isCalledInAbsence(callIn) {
+  if (!callIn) return false;
+  if (callIn.subtypeId === 'absence_excused') return true;
+  if (callIn.categoryId === 'absence' && callIn.type === 'Excused') return true;
+  return callIn.type === 'Excused' && getCallInPoints(callIn) === 1;
+}
+
+export function isEmergencyZeroPoint(callIn) {
+  if (!callIn) return false;
+  if (callIn.categoryId === 'emergency') return true;
+  return typeof callIn.subtypeId === 'string' && callIn.subtypeId.startsWith('emergency_');
+}
+
+/**
+ * Emergency 0-pt saves need a non-empty documentation or notes field.
+ * Existing stored records are not re-validated.
+ */
+export function emergencyDocumentationText(form) {
+  if (!form) return '';
+  return String(form.documentation || form.reason || '').trim();
+}
+
+export function isEmergencyDocumentationMissing(form) {
+  return isEmergencyZeroPoint(form) && !emergencyDocumentationText(form);
+}
+
+/**
+ * Human label for lists, Dashboard, printouts, and work-file text.
+ * Legacy type "Excused" stays readable; 1-pt called-in records show
+ * "Called-in absence".
+ */
+export function getCallInDisplayLabel(callIn) {
+  if (!callIn) return '';
+  if (callIn.subtypeId && SUBTYPE_DISPLAY_LABELS[callIn.subtypeId]) {
+    return SUBTYPE_DISPLAY_LABELS[callIn.subtypeId];
+  }
+  if (isCalledInAbsence(callIn)) return CALLED_IN_ABSENCE_LABEL;
+  return callIn.type || '';
 }
 
 export function getDisciplineLevel(pts) {
@@ -211,6 +294,7 @@ export function getWorkFileKey(callIn) {
 
   if (category === 'protected' || category === 'emergency') return '';
   if (subtype.startsWith('protected_') || subtype.startsWith('emergency_')) return '';
+  if (SUBTYPE_POINTS[subtype] === 0) return '';
 
   if (subtype === 'absence_noshow' || subtype === 'absence_unexcused') return 'A';
   if (subtype === 'absence_excused') return 'E';
