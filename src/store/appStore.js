@@ -9,6 +9,7 @@ import {
   getDisciplineLevel,
   getWorkFileKey,
   findWorkFileRowsForDeletedCallIn,
+  getCallInDisplayLabel,
 } from '../lib/attendancePoints';
 import { todayLocalDate, isFutureLocalDate } from '../lib/localDate';
 
@@ -303,9 +304,7 @@ export const useAppStore = create(
             const rawPts = recent.reduce((s, x) => s + getCallInPoints(x), 0);
             const recovery = Math.max(0, Math.round((rawPts - pts) * 10) / 10);
 
-            const subtypeLabel = doc.subtypeId
-              ? doc.subtypeId.replace(/_/g, ' ')
-              : doc.type;
+            const subtypeLabel = getCallInDisplayLabel(doc) || doc.type;
             const recoveryNote = recovery > 0 ? ` (−${recovery} pt recovery applied)` : '';
             const standing = getDisciplineLevel(pts);
             const disciplineNote = pts > 0 ? ` — ${standing.label}` : '';

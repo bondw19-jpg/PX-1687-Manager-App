@@ -19,7 +19,14 @@ import {
   pointsEmoji,
   getWindowCallIns,
   getRawWindowPoints,
+  getCallInDisplayLabel,
+  isEmergencyDocumentationMissing,
   DISCIPLINE_LEVELS,
+  TARDY_GRACE_NOTE,
+  EMERGENCY_DOC_HINT,
+  PROTECTED_ZERO_POINT_LINE,
+  RECOVERY_120_LINE,
+  POINTS_EXPIRE_LINE,
 } from '../lib/attendancePoints';
 import {
   parseLocalDate,
@@ -58,7 +65,7 @@ export const PX_ATTENDANCE_POLICY = {
       color: 'bg-orange-500 text-white',
       badge: 'bg-orange-100 text-orange-700',
       subtypes: [
-        { id: 'tardy_minor',    label: 'Minor (1–30 min late)',    points: 0.5 },
+        { id: 'tardy_minor',    label: 'Minor (6–30 min late)',    points: 0.5 },
         { id: 'tardy_moderate', label: 'Moderate (31–60 min late)', points: 1   },
         { id: 'tardy_severe',   label: 'Severe (60+ min late)',     points: 1.5 },
       ],
@@ -81,7 +88,7 @@ export const PX_ATTENDANCE_POLICY = {
       color: 'bg-red-600 text-white',
       badge: 'bg-red-100 text-red-700',
       subtypes: [
-        { id: 'absence_excused',   label: 'Excused absence (called in)',        points: 1 },
+        { id: 'absence_excused',   label: 'Called-in absence',                  points: 1 },
         { id: 'absence_unexcused', label: 'Unexcused absence (no call/no show)',points: 2 },
         { id: 'absence_noshow',    label: 'No-Show (missed, no contact)',        points: 3 },
       ],
@@ -97,6 +104,10 @@ export const PX_ATTENDANCE_POLICY = {
         { id: 'protected_jury',      label: 'Jury Duty / Civic Duty',    points: 0 },
         { id: 'protected_military',  label: 'Military Service',           points: 0 },
         { id: 'protected_bereavement', label: 'Bereavement Leave',        points: 0 },
+        { id: 'protected_psl',       label: 'Paid sick leave (PSL)',     points: 0 },
+        { id: 'protected_pto',       label: 'Approved PTO / vacation',   points: 0 },
+        { id: 'protected_workers_comp', label: 'Workers’ comp injury',   points: 0 },
+        { id: 'protected_illness_policy', label: 'Illness Policy send-home', points: 0 },
         { id: 'protected_healthcode', label: 'Health Code Related',       points: 0 },
         { id: 'protected_other',     label: 'Other Protected (manager approved)', points: 0 },
       ],
@@ -203,6 +214,9 @@ function LogCallInModal({ onClose, onSave, associates, callIns }) {
     if (isFutureLocalDate(form.date)) {
       return toast('Attendance cannot be logged for a future date.', { type: 'error' });
     }
+    if (isEmergencyDocumentationMissing(form)) {
+      return toast('Describe the documentation for this emergency (doctor note, police report, etc.).', { type: 'error' });
+    }
     const duplicate = (callIns || []).some(c =>
       c.associateId === form.associateId && c.date === form.date
     );
@@ -307,6 +321,11 @@ function LogCallInModal({ onClose, onSave, associates, callIns }) {
             <label className="text-xs font-semibold text-gray-600 mb-1.5 block">
               Step 2 — Specific Type *
             </label>
+            {category.id === 'tardiness' && (
+              <p className="text-xs text-orange-700 bg-orange-50 border border-orange-200 rounded-xl px-3 py-2 mb-2">
+                {TARDY_GRACE_NOTE} Minor tardiness is 6–30 minutes late.
+              </p>
+            )}
             <div className="space-y-1.5">
               {category.subtypes.map(sub => (
                 <button
@@ -346,19 +365,23 @@ function LogCallInModal({ onClose, onSave, associates, callIns }) {
             </div>
           </div>
 
-          {/* Protected/Emergency: documentation required */}
+          {/* Protected/Emergency: documentation */}
           {isProtected && (
             <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 space-y-2">
               <p className="text-xs font-bold text-blue-700 flex items-center gap-1.5">
-                <FileText size={13} /> Documentation Required
+                <FileText size={13} /> {category.id === 'emergency' ? 'Documentation Required *' : 'Documentation Required'}
               </p>
               <p className="text-xs text-blue-600">
-                Protected absences require supporting documentation (medical records, court papers, military orders, police report, etc.).
+                {category.id === 'emergency'
+                  ? EMERGENCY_DOC_HINT
+                  : 'Protected absences require supporting documentation (medical records, court papers, military orders, police report, etc.).'}
               </p>
               <textarea
                 className="w-full border border-blue-200 rounded-xl px-3 py-2 text-sm resize-none bg-white"
                 rows={2}
-                placeholder="Document type & reference (e.g. 'ER discharge note, dated 2026-03-15')..."
+                placeholder={category.id === 'emergency'
+                  ? EMERGENCY_DOC_HINT
+                  : "Document type & reference (e.g. 'ER discharge note, dated 2026-03-15')..."}
                 value={form.documentation}
                 onChange={e => setForm(f => ({ ...f, documentation: e.target.value }))}
               />
@@ -437,10 +460,10 @@ function LogCallInModal({ onClose, onSave, associates, callIns }) {
               <Info size={12} /> PX Attendance Point Recovery
             </p>
             <ul className="text-xs text-gray-500 space-y-0.5">
-              <li>• Points expire after <strong>6 months</strong> (rolling window)</li>
-              <li>• 60-day incident-free: <strong>−0.5 pt recovery</strong></li>
-              <li>• 120-day incident-free: <strong>−1 pt recovery</strong></li>
-              <li>• Protected absences (FMLA, jury duty, etc.) = <strong>0 points</strong></li>
+              <li>• {POINTS_EXPIRE_LINE}</li>
+              <li>• 60-day clean streak: <strong>−0.5 pt recovery</strong></li>
+              <li>• {RECOVERY_120_LINE}</li>
+              <li className="break-words">• {PROTECTED_ZERO_POINT_LINE}</li>
             </ul>
           </div>
 
@@ -468,7 +491,7 @@ function CallInDetailModal({ callIn, onClose, onDelete, associates, allCallIns }
 
   // Badge props — fall back to legacy type display
   const badgeBg   = category?.badge || 'bg-gray-100 text-gray-700';
-  const typeLabel = subtype?.label || callIn.type || 'Unknown';
+  const typeLabel = subtype?.label || getCallInDisplayLabel(callIn) || 'Unknown';
 
   const handleDelete = async () => {
     const ok = await confirmDialog({
@@ -638,9 +661,9 @@ function CallInDetailModal({ callIn, onClose, onDelete, associates, allCallIns }
               <TrendingDown size={12} /> Point Recovery Reminders
             </p>
             <ul className="text-xs text-gray-400 space-y-0.5">
-              <li>• Points expire automatically after 6 months</li>
-              <li>• 60-day clean streak → −0.5 pt recovery</li>
-              <li>• 120-day clean streak → −1 pt recovery</li>
+              <li>• {POINTS_EXPIRE_LINE}</li>
+              <li>• 60-day clean streak: −0.5 pt recovery</li>
+              <li>• {RECOVERY_120_LINE}</li>
             </ul>
           </div>
 
@@ -671,7 +694,7 @@ function CallInCard({ callIn, onDelete, associates, allCallIns }) {
   const badgeBg  = category?.badge || 'bg-gray-100 text-gray-700';
   const typeShort = subtype?.label
     ? (subtype.label.length > 28 ? subtype.label.slice(0, 26) + '…' : subtype.label)
-    : callIn.type;
+    : (getCallInDisplayLabel(callIn) || callIn.type);
 
   return (
     <>
@@ -765,17 +788,17 @@ function DisciplineLegend() {
               <TrendingDown size={12} /> Point Recovery
             </p>
             <ul className="text-xs text-gray-500 space-y-1">
-              <li className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-green-400 flex-shrink-0" />
-                60-day clean streak → <strong>−0.5 pt</strong> recovery bonus
+              <li className="flex items-start gap-2">
+                <span className="w-2 h-2 rounded-full bg-green-400 flex-shrink-0 mt-1" />
+                60-day clean streak: <strong>−0.5 pt recovery</strong>
               </li>
-              <li className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-blue-400 flex-shrink-0" />
-                120-day clean streak → <strong>−1 pt</strong> recovery bonus
+              <li className="flex items-start gap-2">
+                <span className="w-2 h-2 rounded-full bg-blue-400 flex-shrink-0 mt-1" />
+                <span>{RECOVERY_120_LINE}</span>
               </li>
-              <li className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-gray-400 flex-shrink-0" />
-                All points expire after <strong>6 months</strong> (rolling)
+              <li className="flex items-start gap-2">
+                <span className="w-2 h-2 rounded-full bg-gray-400 flex-shrink-0 mt-1" />
+                {POINTS_EXPIRE_LINE}
               </li>
             </ul>
           </div>
@@ -783,12 +806,51 @@ function DisciplineLegend() {
             <p className="text-xs font-bold text-gray-600 mb-1.5 flex items-center gap-1">
               <Shield size={12} /> Zero-Point Categories
             </p>
-            <p className="text-xs text-gray-500">
-              FMLA · Jury Duty · Military · Bereavement · Health Code · Emergency (with documentation) · Manager Discretion Waiver
+            <p className="text-xs text-gray-500 break-words">
+              {PROTECTED_ZERO_POINT_LINE}. Health Code · Emergency (with documentation) · Manager Discretion Waiver
             </p>
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// POINT VALUES BOX — same wording as the associate printout
+// ─────────────────────────────────────────────────────────────────────────────
+function PointValuesBox() {
+  const rows = [
+    { text: 'Tardiness Minor (6–30 min):', pts: '0.5 pt' },
+    { text: TARDY_GRACE_NOTE, pts: null, note: true },
+    { text: 'Tardiness Moderate (31–60 min):', pts: '1.0 pt' },
+    { text: 'Tardiness Severe (60+ min):', pts: '1.5 pts' },
+    { text: 'Early Departure (with notice):', pts: '1.0 pt' },
+    { text: 'Early Departure (no notice):', pts: '2.0 pts' },
+    { text: 'Called-in absence:', pts: '1.0 pt' },
+    { text: 'Unexcused Absence:', pts: '2.0 pts' },
+    { text: 'No-Show (no contact):', pts: '3.0 pts' },
+    { text: PROTECTED_ZERO_POINT_LINE, pts: null, wrap: true },
+    { text: 'Emergency (with documentation):', pts: '0 pts' },
+    { text: '60-day clean streak:', pts: '−0.5 pt recovery' },
+    { text: RECOVERY_120_LINE, pts: null, wrap: true },
+    { text: POINTS_EXPIRE_LINE, pts: null, wrap: true },
+  ];
+
+  return (
+    <div className="bg-white rounded-xl shadow-sm p-4">
+      <p className="text-sm font-bold text-gray-800 mb-3">Point Values by Incident Type</p>
+      <ul className="space-y-1.5">
+        {rows.map((row) => (
+          <li
+            key={row.text}
+            className={`text-xs ${row.note ? 'text-orange-700' : 'text-gray-600'} ${row.wrap ? 'break-words leading-relaxed' : 'flex items-start justify-between gap-3'}`}
+          >
+            <span className={row.wrap ? '' : 'min-w-0'}>{row.text}</span>
+            {row.pts && <strong className="text-gray-800 flex-shrink-0">{row.pts}</strong>}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -955,7 +1017,7 @@ function PointsLeaderboard({ callIns, associates, onPrintAssociate }) {
         <TrendingDown size={11} className="mt-0.5 text-green-500 shrink-0" />
         <span>
           Recovery: <strong className="text-green-600">−0.5 pt</strong> after 60 clean days ·{' '}
-          <strong className="text-green-600">−1.0 pt</strong> after 120 clean days · Applied automatically
+          <strong className="text-green-600">−1.0 pt</strong> after 120 clean days (replaces the 60-day, not added to it) · Applied automatically
         </span>
       </div>
       {/* Legend */}
@@ -1016,7 +1078,7 @@ export default function CallIns() {
               '<td>' + (c.date || '') + (c.time ? '<br/><span style="font-size:10px;color:#888">' + c.time + '</span>' : '') + '</td>' +
               '<td><strong>' + (c.associateName || '') + '</strong></td>' +
               '<td>' + (cat ? cat.icon + ' ' + cat.label : c.type || '') + '</td>' +
-              '<td>' + (sub ? sub.label : c.type || '') + '</td>' +
+              '<td>' + (sub ? sub.label : getCallInDisplayLabel(c) || c.type || '') + '</td>' +
               '<td>' + badgeHtml((pts === 0 ? '0' : '+' + pts) + ' pts', dc) + '</td>' +
               '<td>' + (c.reason || '') + '</td>' +
               '<td class="sub-label">' + (c.createdBy?.name || '') + '</td>' +
@@ -1158,6 +1220,9 @@ export default function CallIns() {
 
         {/* 6-month points leaderboard */}
         <PointsLeaderboard callIns={callIns} associates={associates} onPrintAssociate={handlePrintAssociate} />
+
+        {/* Point values — same wording as the associate printout */}
+        <PointValuesBox />
 
         {/* Discipline scale (collapsible) */}
         <DisciplineLegend />

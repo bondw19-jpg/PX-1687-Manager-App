@@ -8,6 +8,10 @@ import {
   getWorkFileKey,
   findWorkFileRowsForDeletedCallIn,
   isAttendanceAlertEligible,
+  getCallInDisplayLabel,
+  isCalledInAbsence,
+  isEmergencyDocumentationMissing,
+  SUBTYPE_POINTS,
 } from './attendancePoints.js';
 import { formatLocalDate, parseLocalDate } from './localDate.js';
 
@@ -121,6 +125,71 @@ describe('delete call-in work file matching', () => {
     ];
     const found = findWorkFileRowsForDeletedCallIn(rows, { id: 'callin_old', date: '2026-12-01' });
     expect(found).toEqual([]);
+  });
+});
+
+describe('called-in absence labels and legacy ids', () => {
+  it('keeps absence_excused at 1 pt and displays Called-in absence', () => {
+    expect(SUBTYPE_POINTS.absence_excused).toBe(1);
+    expect(getCallInPoints({ subtypeId: 'absence_excused', type: 'Excused' })).toBe(1);
+    expect(getCallInPoints({ type: 'Excused', points: 1, subtypeId: 'absence_excused' })).toBe(1);
+    expect(getCallInDisplayLabel({ subtypeId: 'absence_excused', type: 'Excused', points: 1 })).toBe('Called-in absence');
+    expect(isCalledInAbsence({ subtypeId: 'absence_excused', type: 'Excused', points: 1 })).toBe(true);
+  });
+
+  it('still reads a legacy Excused type with stored 1 pt as Called-in absence', () => {
+    expect(getCallInPoints({ type: 'Excused', points: 1 })).toBe(1);
+    expect(getCallInDisplayLabel({ type: 'Excused', points: 1 })).toBe('Called-in absence');
+  });
+
+  it('keeps a true legacy Excused record with no points field readable', () => {
+    expect(getCallInPoints({ type: 'Excused' })).toBe(0);
+    expect(getCallInDisplayLabel({ type: 'Excused' })).toBe('Excused');
+  });
+});
+
+describe('new protected subtypes', () => {
+  it('scores paid sick leave, PTO, workers’ comp, and illness policy at 0 pts', () => {
+    expect(getCallInPoints({ subtypeId: 'protected_psl' })).toBe(0);
+    expect(getCallInPoints({ subtypeId: 'protected_pto' })).toBe(0);
+    expect(getCallInPoints({ subtypeId: 'protected_workers_comp' })).toBe(0);
+    expect(getCallInPoints({ subtypeId: 'protected_illness_policy' })).toBe(0);
+    expect(SUBTYPE_POINTS.protected_psl).toBe(0);
+    expect(SUBTYPE_POINTS.protected_pto).toBe(0);
+    expect(SUBTYPE_POINTS.protected_workers_comp).toBe(0);
+    expect(SUBTYPE_POINTS.protected_illness_policy).toBe(0);
+  });
+
+  it('does not write a work-file row for the new protected subtypes', () => {
+    expect(getWorkFileKey({ subtypeId: 'protected_psl', categoryId: 'protected' })).toBe('');
+    expect(getWorkFileKey({ subtypeId: 'protected_pto', categoryId: 'protected' })).toBe('');
+    expect(getWorkFileKey({ subtypeId: 'protected_workers_comp', categoryId: 'protected' })).toBe('');
+    expect(getWorkFileKey({ subtypeId: 'protected_illness_policy', categoryId: 'protected' })).toBe('');
+  });
+
+  it('shows the new protected display labels', () => {
+    expect(getCallInDisplayLabel({ subtypeId: 'protected_psl' })).toBe('Paid sick leave (PSL)');
+    expect(getCallInDisplayLabel({ subtypeId: 'protected_pto' })).toBe('Approved PTO / vacation');
+    expect(getCallInDisplayLabel({ subtypeId: 'protected_workers_comp' })).toBe('Workers’ comp injury');
+    expect(getCallInDisplayLabel({ subtypeId: 'protected_illness_policy' })).toBe('Illness Policy send-home');
+  });
+});
+
+describe('emergency documentation', () => {
+  it('requires documentation or notes for emergency 0-pt subtypes', () => {
+    expect(isEmergencyDocumentationMissing({ categoryId: 'emergency', subtypeId: 'emergency_medical', documentation: '', reason: '' })).toBe(true);
+    expect(isEmergencyDocumentationMissing({ categoryId: 'emergency', subtypeId: 'emergency_medical', documentation: 'ER note 1/1', reason: '' })).toBe(false);
+    expect(isEmergencyDocumentationMissing({ categoryId: 'emergency', subtypeId: 'emergency_family', documentation: '', reason: 'Police report on file' })).toBe(false);
+  });
+
+  it('does not require documentation for non-emergency saves', () => {
+    expect(isEmergencyDocumentationMissing({ categoryId: 'absence', subtypeId: 'absence_excused', documentation: '', reason: '' })).toBe(false);
+  });
+});
+
+describe('tardiness labels', () => {
+  it('labels minor tardiness as 6–30 min late', () => {
+    expect(getCallInDisplayLabel({ subtypeId: 'tardy_minor' })).toBe('Minor (6–30 min late)');
   });
 });
 

@@ -15,6 +15,8 @@ import {
   isAtRiskStanding,
   isCoachingStanding,
   isAttendanceAlertEligible,
+  getCallInDisplayLabel,
+  isCalledInAbsence,
 } from '../lib/attendancePoints';
 import { todayLocalDate, currentLocalMonth } from '../lib/localDate';
 
@@ -422,11 +424,13 @@ export default function Dashboard() {
                     </div>
                     <div className="flex flex-col items-end gap-0.5">
                       <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                        callIn.type === 'Excused'    ? 'bg-green-100 text-green-700' :
-                        callIn.type === 'No-Show'    ? 'bg-red-100 text-red-700' :
-                        callIn.type === 'Late/Tardy' ? 'bg-orange-100 text-orange-700' :
+                        isCalledInAbsence(callIn) ? 'bg-amber-100 text-amber-800' :
+                        (callIn.categoryId === 'protected' || callIn.categoryId === 'emergency' || (callIn.type === 'Excused' && getCallInPoints(callIn) === 0))
+                          ? 'bg-green-100 text-green-700' :
+                        callIn.type === 'No-Show' || callIn.subtypeId === 'absence_noshow' ? 'bg-red-100 text-red-700' :
+                        callIn.type === 'Late/Tardy' || callIn.categoryId === 'tardiness' ? 'bg-orange-100 text-orange-700' :
                         'bg-yellow-100 text-yellow-700'
-                      }`}>{callIn.type}</span>
+                      }`}>{getCallInDisplayLabel(callIn) || callIn.type}</span>
                       {getCallInPoints(callIn) > 0 && (
                         <span className="text-[10px] text-gray-400">+{getCallInPoints(callIn)}pt</span>
                       )}
