@@ -10,7 +10,7 @@ import DesktopPageHeader from '../components/DesktopPageHeader';
 import { useAppStore } from '../store/appStore';
 import { getRoleShortLabel, isAdminUser, isManagerUser } from '../lib/roles';
 import { confirmDialog } from '../lib/uiDialog';
-const APP_VERSION = '2.1.0';
+import { APP_VERSION } from '../lib/appVersion';
 
 // ── Inline section card ──────────────────────────────────────────────────────
 function Card({ children, className = '' }) {

@@ -143,7 +143,7 @@ function ShiftTab() {
         <>
           {/* Shift header card */}
           <div className="bg-white rounded-xl shadow-sm p-4">
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex flex-col gap-3 mb-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <div className="flex items-center gap-2">
                   <ClipboardCheck size={18} className="text-primary" />
@@ -155,7 +155,7 @@ function ShiftTab() {
                   {checked}/{total} ({pct}%)
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex gap-2 flex-wrap">
                 <button onClick={handleSave} className="flex items-center gap-1.5 px-3 py-2 bg-green-600 text-white rounded-xl text-xs font-semibold">
                   <Save size={14} /> Save
                 </button>
@@ -727,7 +727,7 @@ function MyChecklistsTab() {
 
 // ─── Main Checklist Page ──────────────────────────────────────────────────────
 export default function Checklist() {
-  const [mainTab, setMainTab] = useState('custom'); // 'shift' | 'custom'
+  const [mainTab, setMainTab] = useState('shift'); // 'shift' | 'custom'
 
   return (
     <div className="min-h-screen bg-background">

@@ -9,8 +9,7 @@ import Header from '../components/Header';
 import DesktopPageHeader from '../components/DesktopPageHeader';
 import { useAppStore } from '../store/appStore';
 import { SkeletonList } from '../components/Skeleton';
-
-const APP_VERSION  = '2.1.2';
+import { APP_VERSION } from '../lib/appVersion';
 const STORAGE_KEY  = 'panda-manager-storage';
 const BACKUPS_KEY  = 'panda-manager-backups';
 const EMERGENCY_KEY = 'panda-manager-backup'; // auto-written by appStore on every save
@@ -677,7 +676,7 @@ export default function BackupManager() {
             </div>
             <div>
               <h2 className="font-bold text-gray-800 text-sm">Current App Data</h2>
-              <p className="text-xs text-gray-400">Stored locally · {storageSize}</p>
+              <p className="text-xs text-gray-400">Stored locally · {storageSize} · App v{APP_VERSION}</p>
             </div>
           </div>
           <div className="grid grid-cols-3 gap-2">

@@ -2,12 +2,10 @@ import React from 'react';
 import { Menu, Plus } from 'lucide-react';
 import { useAppStore } from '../store/appStore';
 import SideDrawer from './SideDrawer';
-import { PreviewButton } from './PreviewUpdateBanner';
 
-const PREVIEW_URL = 'https://4173-il9welzg75eglof37wb6r-ea026bf9.sandbox.novita.ai';
-
-export default function Header({ title, subtitle, showAdd = false, onAdd, rightIcon, onRightClick }) {
+export default function Header({ title, subtitle, onAdd, rightIcon, onRightClick }) {
   const { storeName, mobileMenuOpen, setMobileMenuOpen } = useAppStore();
+  const showAdd = typeof onAdd === 'function';
 
   return (
     <>
@@ -33,22 +31,23 @@ export default function Header({ title, subtitle, showAdd = false, onAdd, rightI
           </div>
 
           <div className="flex items-center gap-2">
-            {rightIcon ? (
+            {rightIcon && (
               <button
                 onClick={onRightClick}
                 className="w-8 h-8 flex items-center justify-center text-white rounded-lg active:bg-white/20"
               >
                 {rightIcon}
               </button>
-            ) : (
-              <PreviewButton previewUrl={PREVIEW_URL} />
             )}
-            <button
-              onClick={onAdd}
-              className="w-8 h-8 flex items-center justify-center bg-accent text-white rounded-lg active:bg-yellow-600 shadow-sm"
-            >
-              <Plus size={20} />
-            </button>
+            {showAdd && (
+              <button
+                onClick={onAdd}
+                className="w-8 h-8 flex items-center justify-center bg-accent text-white rounded-lg active:bg-yellow-600 shadow-sm"
+                aria-label="Add"
+              >
+                <Plus size={20} />
+              </button>
+            )}
           </div>
         </div>
       </div>

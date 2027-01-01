@@ -1,57 +1,104 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useRegisterSW } from 'virtual:pwa-register/react';
-import { RefreshCw, X } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
+import { APP_VERSION } from '../lib/appVersion';
 
-const DISMISS_KEY = 'pwa_update_dismissed_at';
-const SUPPRESS_MS = 48 * 60 * 60 * 1000; // 48 hours — covers same waiting SW across reloads
+const UPDATE_CHECK_MS = 15 * 60 * 1000;
+
+async function fetchDeployedVersion() {
+  try {
+    const res = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return typeof data?.version === 'string' ? data.version : null;
+  } catch {
+    return null;
+  }
+}
 
 export default function PWAUpdatePrompt() {
+  const location = useLocation();
   const [visible, setVisible] = useState(false);
+  const [remoteVersion, setRemoteVersion] = useState(null);
 
   const { updateServiceWorker } = useRegisterSW({
     onNeedRefresh() {
-      const raw = localStorage.getItem(DISMISS_KEY);
-      if (raw && Date.now() - parseInt(raw, 10) < SUPPRESS_MS) return;
       setVisible(true);
     },
-    onRegistered(r) {
-      if (r) setInterval(() => r.update(), 60 * 60 * 1000);
+    onRegisteredSW(_swUrl, registration) {
+      if (!registration) return;
+      const check = () => registration.update().catch(() => {});
+      check();
+      const timer = setInterval(check, UPDATE_CHECK_MS);
+      const onVisible = () => {
+        if (document.visibilityState === 'visible') check();
+      };
+      document.addEventListener('visibilitychange', onVisible);
+      registration.addEventListener?.('updatefound', () => {});
+      return () => {
+        clearInterval(timer);
+        document.removeEventListener('visibilitychange', onVisible);
+      };
     },
   });
 
-  const handleUpdate = () => {
-    localStorage.removeItem(DISMISS_KEY);
-    updateServiceWorker(true);
+  useEffect(() => {
+    let cancelled = false;
+
+    const checkVersion = async () => {
+      const deployed = await fetchDeployedVersion();
+      if (cancelled || !deployed) return;
+      if (deployed !== APP_VERSION) {
+        setRemoteVersion(deployed);
+        setVisible(true);
+      }
+    };
+
+    checkVersion();
+    const timer = setInterval(checkVersion, UPDATE_CHECK_MS);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') checkVersion();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
+
+  const handleUpdate = async () => {
+    try {
+      await updateServiceWorker(true);
+    } catch {
+      // Fall through to a hard reload so a stuck phone still gets the new files.
+    }
+    window.location.reload();
   };
 
-  const handleDismiss = () => {
-    localStorage.setItem(DISMISS_KEY, Date.now().toString());
-    setVisible(false);
-  };
-
-  if (!visible) return null;
+  if (!visible || location.pathname === '/login') return null;
 
   return (
-    <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-sm">
-      <div className="bg-gray-900 text-white rounded-xl shadow-2xl px-4 py-3 flex items-center gap-3">
-        <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center flex-shrink-0">
-          <RefreshCw size={16} className="text-primary" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <p className="text-sm font-semibold leading-tight">New version available</p>
-          <p className="text-xs text-white/60 leading-tight mt-0.5">Tap update to get the latest features</p>
+    <div className="fixed bottom-[76px] left-1/2 -translate-x-1/2 z-[80] w-full max-w-[480px] px-3 lg:bottom-4 lg:max-w-xl">
+      <div className="bg-gray-900 text-white rounded-xl shadow-2xl px-4 py-3 border border-white/10">
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-full bg-primary/20 flex items-center justify-center flex-shrink-0">
+            <RefreshCw size={16} className="text-accent" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-bold leading-tight">New version available - Update now</p>
+            <p className="text-xs text-white/70 leading-tight mt-0.5">
+              {remoteVersion ? `You're on v${APP_VERSION}. Tap Update now to load v${remoteVersion}.` : `You're on v${APP_VERSION}. Tap Update now to reload the latest app.`}
+            </p>
+          </div>
         </div>
         <button
           onClick={handleUpdate}
-          className="bg-primary text-white text-xs font-bold px-3 py-1.5 rounded-lg flex-shrink-0 active:opacity-80"
+          className="mt-3 w-full bg-primary text-white text-sm font-bold px-3 py-2.5 rounded-lg active:opacity-80"
         >
-          Update
-        </button>
-        <button
-          onClick={handleDismiss}
-          className="text-white/40 hover:text-white flex-shrink-0 p-1"
-        >
-          <X size={14} />
+          Update now
         </button>
       </div>
     </div>
