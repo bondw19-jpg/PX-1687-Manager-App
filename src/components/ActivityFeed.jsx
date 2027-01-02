@@ -31,7 +31,7 @@ import {
   Info, AlertTriangle, CheckCircle, XCircle,
 } from 'lucide-react';
 import { useAppStore } from '../store/appStore';
-import { getCallInPoints, getCallInDisplayLabel } from '../lib/attendancePoints';
+import { getCallInPoints, getCallInDisplayLabel, isAttendancePointsSubject } from '../lib/attendancePoints';
 import { liveItems, liveCallIns } from '../lib/softDelete';
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
@@ -86,14 +86,19 @@ function generateActivities({
     const pts = getCallInPoints(c);
     const subtypeLabel = getCallInDisplayLabel(c) || c.type;
     const catIcon = CAT_ICONS[c.categoryId] || '📋';
-    const isZero = (c.points === 0) || c.categoryId === 'protected' || c.categoryId === 'emergency';
+    const assoc = associates.find(a => a.id === c.associateId);
+    const pointsApply = !assoc || isAttendancePointsSubject(assoc);
+    const isZero = !pointsApply || pts === 0 || c.categoryId === 'protected' || c.categoryId === 'emergency';
+    const pointsText = !pointsApply
+      ? ' · associates only'
+      : (pts > 0 ? ' · +' + pts + ' pt' + (pts !== 1 ? 's' : '') : ' · 0 pts (excused)');
     items.push({
       id: `callin-${c.id}`,
       type: 'callin',
       icon: catIcon,
-      level: isZero ? 'info' : (pts >= 3 ? 'critical' : pts >= 2 ? 'warning' : 'info'),
+      level: isZero ? 'info' : (pts >= 1 ? 'warning' : 'info'),
       title: `${c.associateName || 'Associate'} — ${subtypeLabel}`,
-      body: `${c.date}${c.time ? ' · ' + c.time : ''}${pts > 0 ? ' · +' + pts + ' pt' + (pts !== 1 ? 's' : '') : ' · 0 pts (protected)'}`,
+      body: `${c.date}${c.time ? ' · ' + c.time : ''}${pointsText}`,
       author: c.createdBy?.name || 'Manager',
       ts: d.getTime(),
       detail: {
@@ -104,7 +109,7 @@ function generateActivities({
           ['Time', c.time || '—'],
           ['Category', catIcon + ' ' + (c.categoryId || c.type || '—')],
           ['Type', subtypeLabel || '—'],
-          ['Points', isZero ? '0 pts (protected/emergency)' : `+${pts} pts`],
+          ['Points', !pointsApply ? 'Associates only' : (isZero ? '0 pts (excused)' : `+${pts} pts`)],
           ['Reason', c.reason || '—'],
           ['Documentation', c.documentation || '—'],
           ['Shift Covered', c.covered || '—'],

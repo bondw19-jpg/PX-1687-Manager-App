@@ -16,6 +16,9 @@ import {
   isAttendanceAlertEligible,
   getCallInDisplayLabel,
   isCalledInAbsence,
+  isAttendancePointsSubject,
+  getAssociateStanding,
+  JOB_ABANDONMENT_FLAG,
 } from '../lib/attendancePoints';
 import { todayLocalDate, currentLocalMonth } from '../lib/localDate';
 import { liveItems, liveCallIns } from '../lib/softDelete';
@@ -219,6 +222,8 @@ export default function Dashboard() {
     const map = {};
     callIns.filter(c => c.date?.startsWith(currentMonth)).forEach(c => {
       if (!c.associateName) return;
+      const assoc = associates.find(a => a.id === c.associateId);
+      if (assoc && !isAttendancePointsSubject(assoc)) return;
       if (!map[c.associateName]) map[c.associateName] = { name: c.associateName, count: 0, pts: 0 };
       map[c.associateName].count++;
       map[c.associateName].pts += getCallInPoints(c);
@@ -226,13 +231,16 @@ export default function Dashboard() {
     return Object.values(map).sort((a, b) => b.pts - a.pts).slice(0, 3);
   })();
 
-  // At-risk = First Written Warning (4+) using shared effective points.
-  // Coaching (2–3.9) stays visible as a lighter warning.
+  // At-risk = Written Warning (3+) using shared standing.
+  // Coaching / Verbal Warning (1–2) stays visible as a lighter warning.
   const atRisk = associates.filter(a =>
     isAttendanceAlertEligible(a) && isAtRiskStanding(getEffectivePoints(callIns, a.id))
   );
   const coaching = associates.filter(a =>
     isAttendanceAlertEligible(a) && isCoachingStanding(getEffectivePoints(callIns, a.id))
+  );
+  const abandonment = associates.filter(a =>
+    isAttendanceAlertEligible(a) && getAssociateStanding(callIns, a.id).possibleJobAbandonment
   );
 
   return (
@@ -361,6 +369,17 @@ export default function Dashboard() {
             </button>
           </div>
 
+          {abandonment.length > 0 && (
+            <div className="mx-4 mt-3 flex items-center gap-2 bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-xs text-red-700">
+              <AlertTriangle size={13} className="flex-shrink-0" />
+              <span>
+                <strong>{JOB_ABANDONMENT_FLAG}:</strong>
+                {' '}{abandonment.map(a => a.name).join(', ')}
+              </span>
+              <button onClick={() => navigate('/callins')} className="ml-auto underline font-semibold">Review</button>
+            </div>
+          )}
+
           {/* At-risk alert */}
           {atRisk.length > 0 && (
             <div className="mx-4 mt-3 flex items-center gap-2 bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-xs text-red-700">
@@ -377,7 +396,7 @@ export default function Dashboard() {
               <AlertTriangle size={13} className="flex-shrink-0" />
               <span>
                 <strong>{coaching.length} associate{coaching.length > 1 ? 's' : ''}</strong>
-                {' '}need coaching — {coaching.map(a => a.name).join(', ')}
+                {' '}need{coaching.length === 1 ? 's' : ''} coaching — {coaching.map(a => a.name).join(', ')}
               </span>
               <button onClick={() => navigate('/callins')} className="ml-auto underline font-semibold">Review</button>
             </div>
@@ -390,8 +409,8 @@ export default function Dashboard() {
               <div className="flex gap-2 flex-wrap">
                 {topAbsent.map(r => (
                   <div key={r.name} className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold ${
-                    r.pts >= 5 ? 'bg-red-50 border-red-200 text-red-700' :
-                    r.pts >= 3 ? 'bg-yellow-50 border-yellow-200 text-yellow-700' :
+                    r.pts >= 4 ? 'bg-red-50 border-red-200 text-red-700' :
+                    r.pts >= 2 ? 'bg-yellow-50 border-yellow-200 text-yellow-700' :
                     'bg-gray-50 border-gray-200 text-gray-700'
                   }`}>
                     <Shield size={11} />
@@ -430,9 +449,15 @@ export default function Dashboard() {
                         callIn.type === 'Late/Tardy' || callIn.categoryId === 'tardiness' ? 'bg-orange-100 text-orange-700' :
                         'bg-yellow-100 text-yellow-700'
                       }`}>{getCallInDisplayLabel(callIn) || callIn.type}</span>
-                      {getCallInPoints(callIn) > 0 && (
-                        <span className="text-[10px] text-gray-400">+{getCallInPoints(callIn)}pt</span>
-                      )}
+                      {(() => {
+                        const assoc = associates.find(a => a.id === callIn.associateId);
+                        if (assoc && !isAttendancePointsSubject(assoc)) {
+                          return <span className="text-[10px] text-gray-400">Associates only</span>;
+                        }
+                        return getCallInPoints(callIn) > 0 ? (
+                          <span className="text-[10px] text-gray-400">+{getCallInPoints(callIn)}pt</span>
+                        ) : null;
+                      })()}
                     </div>
                   </div>
                 ))}

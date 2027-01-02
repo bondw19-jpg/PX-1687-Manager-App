@@ -29,6 +29,8 @@ import {
   getWindowCallIns,
   getDisciplineLevel,
   isAttendanceAlertEligible,
+  getAssociateStanding,
+  JOB_ABANDONMENT_FLAG,
 } from './attendancePoints.js';
 import { parseLocalDate } from './localDate.js';
 import { liveItems, liveCallIns, liveWorkFileRows } from './softDelete.js';
@@ -89,46 +91,68 @@ export function generateNotifications({
   liveAssociates.filter(isAttendanceAlertEligible).forEach(a => {
     const pts   = getEffectivePoints(visibleCallIns, a.id);
     const count = get90DayCount(visibleCallIns, a.id);
+    const standingInfo = getAssociateStanding(visibleCallIns, a.id);
+    if (standingInfo.possibleJobAbandonment) {
+      alerts.push({
+        id: `att-abandon-${a.id}`,
+        type: 'attendance', level: 'critical',
+        icon: '🚩',
+        title: `${a.name} — ${JOB_ABANDONMENT_FLAG}`,
+        body:  'Three consecutive scheduled days of no call, no show. Review with HR before any job-abandonment decision.',
+        link: '/callins',
+        ts: Date.now(),
+      });
+    }
     if (pts <= 0) return;
     const standing = getDisciplineLevel(pts);
 
-    if (pts >= 8) {
+    if (pts >= 5) {
       alerts.push({
         id: `att-crit-${a.id}`,
         type: 'attendance', level: 'critical',
         icon: '🔴',
         title: `${a.name} — ${standing.label}`,
-        body:  `${pts} pts in 6 months (${count} incident${count !== 1 ? 's' : ''}). Immediate action required.`,
-        link: '/callins',
-        ts: Date.now(),
-      });
-    } else if (pts >= 6) {
-      alerts.push({
-        id: `att-final-${a.id}`,
-        type: 'attendance', level: 'critical',
-        icon: '⚠️',
-        title: `${a.name} — ${standing.label}`,
-        body:  `${pts} pts in 6 months. Issue Final Written Warning per PX policy.`,
+        body:  `${pts} pt${pts !== 1 ? 's' : ''} / ${count} occurrence${count !== 1 ? 's' : ''} in the current 6-month period. Discharge review per attendance policy.`,
         link: '/callins',
         ts: Date.now(),
       });
     } else if (pts >= 4) {
       alerts.push({
-        id: `att-first-${a.id}`,
+        id: `att-final-${a.id}`,
+        type: 'attendance', level: 'critical',
+        icon: '⚠️',
+        title: `${a.name} — ${standing.label}`,
+        body:  `${pts} pts in the current 6-month period. Issue Final Warning per attendance policy.`,
+        link: '/callins',
+        ts: Date.now(),
+      });
+    } else if (pts >= 3) {
+      alerts.push({
+        id: `att-written-${a.id}`,
         type: 'attendance', level: 'warning',
         icon: '📋',
         title: `${a.name} — ${standing.label}`,
-        body:  `${pts} pts in 6 months. Issue First Written Warning.`,
+        body:  `${pts} pts in the current 6-month period. Issue Written Warning.`,
         link: '/callins',
         ts: Date.now(),
       });
     } else if (pts >= 2) {
       alerts.push({
+        id: `att-verbal-${a.id}`,
+        type: 'attendance', level: 'info',
+        icon: '🗣️',
+        title: `${a.name} — ${standing.label}`,
+        body:  `${pts} pts in the current 6-month period. Issue Verbal Warning.`,
+        link: '/callins',
+        ts: Date.now(),
+      });
+    } else if (pts >= 1) {
+      alerts.push({
         id: `att-coach-${a.id}`,
         type: 'attendance', level: 'info',
         icon: '💬',
         title: `${a.name} — ${standing.label}`,
-        body:  `${pts} pts in 6 months. Schedule a coaching conversation.`,
+        body:  `${pts} pt in the current 6-month period. Schedule a coaching conversation.`,
         link: '/callins',
         ts: Date.now(),
       });

@@ -26,8 +26,13 @@ import {
   TARDY_GRACE_NOTE,
   EMERGENCY_DOC_HINT,
   PROTECTED_ZERO_POINT_LINE,
-  RECOVERY_120_LINE,
   POINTS_EXPIRE_LINE,
+  WORKDAY_REMINDER,
+  EXCUSED_NO_LOG_NOTE,
+  ASSOCIATES_ONLY_NOTE,
+  JOB_ABANDONMENT_FLAG,
+  isAttendancePointsSubject,
+  classifyCallIn,
 } from '../lib/attendancePoints';
 import {
   parseLocalDate,
@@ -53,11 +58,9 @@ const get90DayPoints = getRawWindowPoints;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PANDA EXPRESS ATTENDANCE POINT SYSTEM
-// Effective for Panda Express Store #1687 — Aligned with corporate policy
-// Points roll off after 6 months (180 days); recovery bonuses at 60 and 120 day streaks
+// 1 point = 1 occurrence. Standing resets 6 calendar months after the latest occurrence.
 // ─────────────────────────────────────────────────────────────────────────────
 
-// Main category definitions with subcategories and point values
 export const PX_ATTENDANCE_POLICY = {
   categories: [
     {
@@ -67,9 +70,8 @@ export const PX_ATTENDANCE_POLICY = {
       color: 'bg-orange-500 text-white',
       badge: 'bg-orange-100 text-orange-700',
       subtypes: [
-        { id: 'tardy_minor',    label: 'Minor (6–30 min late)',    points: 0.5 },
-        { id: 'tardy_moderate', label: 'Moderate (31–60 min late)', points: 1   },
-        { id: 'tardy_severe',   label: 'Severe (60+ min late)',     points: 1.5 },
+        { id: 'tardy', label: 'Tardy (6 min–2 hours late)', points: 1, occurrenceType: 'tardy' },
+        { id: 'tardy_over_two_hours', label: 'More than 2 hours late (counts as absence)', points: 1, occurrenceType: 'absence' },
       ],
     },
     {
@@ -79,8 +81,9 @@ export const PX_ATTENDANCE_POLICY = {
       color: 'bg-yellow-500 text-white',
       badge: 'bg-yellow-100 text-yellow-700',
       subtypes: [
-        { id: 'early_partial',  label: 'Left early (with notice)',    points: 1 },
-        { id: 'early_walkout',  label: 'Left early (without notice)', points: 2 },
+        { id: 'early_approved', label: 'Approved early departure', points: 0, occurrenceType: 'excused' },
+        { id: 'early_partial',  label: 'Left early (with notice, not approved)', points: 1, occurrenceType: 'absence' },
+        { id: 'early_walkout',  label: 'Left without approval / walked out', points: 1, occurrenceType: 'walkoff' },
       ],
     },
     {
@@ -90,28 +93,30 @@ export const PX_ATTENDANCE_POLICY = {
       color: 'bg-red-600 text-white',
       badge: 'bg-red-100 text-red-700',
       subtypes: [
-        { id: 'absence_excused',   label: 'Called-in absence',                  points: 1 },
-        { id: 'absence_unexcused', label: 'Unexcused absence (no call/no show)',points: 2 },
-        { id: 'absence_noshow',    label: 'No-Show (missed, no contact)',        points: 3 },
+        { id: 'absence_called_in', label: 'Called-in unexcused absence', points: 1, occurrenceType: 'absence' },
+        { id: 'absence_unexcused', label: 'Unexcused absence (not pre-approved or missed 2+ hours)', points: 1, occurrenceType: 'absence' },
+        { id: 'absence_noshow',    label: 'No call, no show', points: 1, occurrenceType: 'ncns' },
       ],
     },
     {
       id: 'protected',
-      label: 'Protected / Zero-Point',
+      label: 'Excused / Protected (0 points)',
       icon: '🛡️',
       color: 'bg-green-600 text-white',
       badge: 'bg-green-100 text-green-700',
       subtypes: [
-        { id: 'protected_fmla',      label: 'FMLA / Medical Leave',      points: 0 },
-        { id: 'protected_jury',      label: 'Jury Duty / Civic Duty',    points: 0 },
-        { id: 'protected_military',  label: 'Military Service',           points: 0 },
-        { id: 'protected_bereavement', label: 'Bereavement Leave',        points: 0 },
-        { id: 'protected_psl',       label: 'Paid sick leave (PSL)',     points: 0 },
-        { id: 'protected_pto',       label: 'Approved PTO / vacation',   points: 0 },
-        { id: 'protected_workers_comp', label: 'Workers’ comp injury',   points: 0 },
-        { id: 'protected_illness_policy', label: 'Illness Policy send-home', points: 0 },
-        { id: 'protected_healthcode', label: 'Health Code Related',       points: 0 },
-        { id: 'protected_other',     label: 'Other Protected (manager approved)', points: 0 },
+        { id: 'protected_pto',       label: 'Approved PTO / vacation',   points: 0, occurrenceType: 'excused' },
+        { id: 'protected_shift_swap', label: 'Approved shift swap', points: 0, occurrenceType: 'excused' },
+        { id: 'protected_psl',       label: 'Paid sick and safe time',     points: 0, occurrenceType: 'excused' },
+        { id: 'protected_fmla',      label: 'FMLA / Medical Leave',      points: 0, occurrenceType: 'excused' },
+        { id: 'protected_jury',      label: 'Jury Duty / Civic Duty',    points: 0, occurrenceType: 'excused' },
+        { id: 'protected_military',  label: 'Military Service',           points: 0, occurrenceType: 'excused' },
+        { id: 'protected_ada',       label: 'ADA / accommodation leave', points: 0, occurrenceType: 'excused' },
+        { id: 'protected_workers_comp', label: 'Workers’ comp injury',   points: 0, occurrenceType: 'excused' },
+        { id: 'protected_illness_policy', label: 'Illness Policy send-home', points: 0, occurrenceType: 'excused' },
+        { id: 'protected_bereavement', label: 'Bereavement Leave',        points: 0, occurrenceType: 'excused' },
+        { id: 'protected_healthcode', label: 'Health Code Related',       points: 0, occurrenceType: 'excused' },
+        { id: 'protected_other',     label: 'Other manager-approved time', points: 0, occurrenceType: 'excused' },
       ],
     },
     {
@@ -121,13 +126,20 @@ export const PX_ATTENDANCE_POLICY = {
       color: 'bg-blue-600 text-white',
       badge: 'bg-blue-100 text-blue-700',
       subtypes: [
-        { id: 'emergency_medical',   label: 'Medical Emergency (w/ records)',   points: 0 },
-        { id: 'emergency_accident',  label: 'Accident / Police Report',         points: 0 },
-        { id: 'emergency_family',    label: 'Family Emergency (documented)',     points: 0 },
-        { id: 'emergency_discretion', label: 'Manager Discretion Waiver',       points: 0 },
+        { id: 'emergency_medical',   label: 'Medical Emergency (w/ records)',   points: 0, occurrenceType: 'excused' },
+        { id: 'emergency_accident',  label: 'Accident / Police Report',         points: 0, occurrenceType: 'excused' },
+        { id: 'emergency_family',    label: 'Family Emergency (documented)',     points: 0, occurrenceType: 'excused' },
+        { id: 'emergency_discretion', label: 'Manager Discretion Waiver',       points: 0, occurrenceType: 'excused' },
       ],
     },
   ],
+};
+
+const LEGACY_SUBTYPES = {
+  tardy_minor: { id: 'tardy_minor', label: 'Tardy (legacy minor, 6–30 min)', points: 1, occurrenceType: 'tardy', categoryId: 'tardiness' },
+  tardy_moderate: { id: 'tardy_moderate', label: 'Tardy (legacy moderate, 31–60 min)', points: 1, occurrenceType: 'tardy', categoryId: 'tardiness' },
+  tardy_severe: { id: 'tardy_severe', label: 'Tardy (legacy severe, 60+ min)', points: 1, occurrenceType: 'tardy', categoryId: 'tardiness' },
+  absence_excused: { id: 'absence_excused', label: 'Called-in absence', points: 1, occurrenceType: 'absence', categoryId: 'absence' },
 };
 
 // Flat map: subtypeId → { points, label, categoryId, category }
@@ -137,11 +149,15 @@ PX_ATTENDANCE_POLICY.categories.forEach(cat => {
     SUBTYPE_MAP[sub.id] = { ...sub, categoryId: cat.id, categoryLabel: cat.label, category: cat };
   });
 });
+Object.values(LEGACY_SUBTYPES).forEach(sub => {
+  const cat = PX_ATTENDANCE_POLICY.categories.find(c => c.id === sub.categoryId);
+  SUBTYPE_MAP[sub.id] = { ...sub, categoryLabel: cat?.label, category: cat };
+});
 
 // Legacy CALL_IN_TYPES kept for backward compat with existing records
 export const CALL_IN_TYPES = [
-  { label: 'No-Show',    points: 3, color: 'bg-red-600 text-white',     badge: 'bg-red-100 text-red-700'    },
-  { label: 'Unexcused',  points: 2, color: 'bg-primary text-white',     badge: 'bg-yellow-100 text-yellow-700' },
+  { label: 'No-Show',    points: 1, color: 'bg-red-600 text-white',     badge: 'bg-red-100 text-red-700'    },
+  { label: 'Unexcused',  points: 1, color: 'bg-primary text-white',     badge: 'bg-yellow-100 text-yellow-700' },
   { label: 'Late/Tardy', points: 1, color: 'bg-orange-500 text-white',  badge: 'bg-orange-100 text-orange-700' },
   { label: 'Excused',    points: 0, color: 'bg-green-500 text-white',   badge: 'bg-green-100 text-green-700'  },
 ];
@@ -174,29 +190,32 @@ function LogCallInModal({ onClose, onSave, associates, callIns }) {
   const today = todayLocalDate();
   const nowDate = new Date();
   const now   = `${String(nowDate.getHours()).padStart(2, '0')}:${String(nowDate.getMinutes()).padStart(2, '0')}`;
+  const eligibleAssociates = (associates || []).filter(isAttendancePointsSubject);
 
   const firstCat = PX_ATTENDANCE_POLICY.categories[0];
   const firstSub = firstCat.subtypes[0];
 
   const [form, setForm] = useState({
-    associateId:   associates[0]?.id   || '',
-    associateName: associates[0]?.name || '',
+    associateId:   eligibleAssociates[0]?.id   || '',
+    associateName: eligibleAssociates[0]?.name || '',
     date:    today,
     time:    now,
     categoryId: firstCat.id,
     subtypeId:  firstSub.id,
     reason:  '',
-    documentation: '',   // medical record, police report, etc.
+    documentation: '',
     covered:    '',
     coveredBy:  '',
     managerNote: '',
+    calledLessThan2Hours: false,
   });
 
   const category   = PX_ATTENDANCE_POLICY.categories.find(c => c.id === form.categoryId) || firstCat;
   const subtype    = category.subtypes.find(s => s.id === form.subtypeId) || category.subtypes[0];
-  const pointValue = subtype.points;
   const standing   = form.associateId ? getAssociateStanding(callIns, form.associateId) : null;
-  const isProtected = category.id === 'protected' || category.id === 'emergency';
+  const isProtected = category.id === 'protected' || category.id === 'emergency' || subtype.occurrenceType === 'excused';
+  const selectedAssociate = associates.find(a => a.id === form.associateId);
+  const selectedIsManager = selectedAssociate && !isAttendancePointsSubject(selectedAssociate);
 
   const handleCatChange = (catId) => {
     const cat = PX_ATTENDANCE_POLICY.categories.find(c => c.id === catId);
@@ -204,12 +223,15 @@ function LogCallInModal({ onClose, onSave, associates, callIns }) {
   };
 
   const handleAssocChange = (id) => {
-    const a = associates.find(x => x.id === id);
+    const a = eligibleAssociates.find(x => x.id === id) || associates.find(x => x.id === id);
     setForm(f => ({ ...f, associateId: id, associateName: a?.name || '' }));
   };
 
   const handleSave = async () => {
     if (!form.associateName) return toast('Select an associate', { type: 'error' });
+    if (selectedIsManager) {
+      return toast('Attendance points apply to associates only. Managers, shift leads, and PIC-level staff are not logged here.', { type: 'error' });
+    }
     if (!form.categoryId)    return toast('Select an attendance category', { type: 'error' });
     if (!form.subtypeId)     return toast('Select a specific type', { type: 'error' });
     if (!form.date)          return toast('Select a date', { type: 'error' });
@@ -231,16 +253,20 @@ function LogCallInModal({ onClose, onSave, associates, callIns }) {
       });
       if (!ok) return;
     }
+    const occurrenceType = subtype.occurrenceType || classifyCallIn({ ...form, subtypeId: subtype.id, categoryId: category.id }).kind;
     onSave({
       ...form,
-      points: pointValue,
-      // Legacy compat fields
-      type: category.id === 'tardiness' ? 'Late/Tardy'
-          : category.id === 'protected' || category.id === 'emergency' ? 'Excused'
-          : subtype.points >= 3 ? 'No-Show'
-          : subtype.points >= 2 ? 'Unexcused'
-          : 'Excused',
+      points: occurrenceType === 'excused' ? 0 : 1,
+      occurrenceType,
+      calledLessThan2Hours: form.calledLessThan2Hours === true,
+      type: occurrenceType === 'tardy' ? 'Late/Tardy'
+          : occurrenceType === 'excused' ? 'Excused'
+          : occurrenceType === 'ncns' ? 'No-Show'
+          : 'Unexcused',
     });
+    if (occurrenceType !== 'excused') {
+      toast(WORKDAY_REMINDER, { type: 'warning', duration: 6000 });
+    }
     onClose();
   };
 
@@ -252,7 +278,7 @@ function LogCallInModal({ onClose, onSave, associates, callIns }) {
         <div className="flex items-center justify-between p-4 border-b border-gray-100 flex-shrink-0">
           <div>
             <h2 className="font-bold text-lg text-gray-800">Log Attendance Event</h2>
-            <p className="text-xs text-gray-400">PX Attendance Point System</p>
+            <p className="text-xs text-gray-400">1 point = 1 occurrence · associates only</p>
           </div>
           <button onClick={onClose} className="p-2 text-gray-400 rounded-lg"><X size={20} /></button>
         </div>
@@ -262,14 +288,18 @@ function LogCallInModal({ onClose, onSave, associates, callIns }) {
           {/* Associate */}
           <div>
             <label className="text-xs font-semibold text-gray-600 mb-1.5 block">Associate *</label>
-            {associates.length > 0 ? (
+            {eligibleAssociates.length > 0 ? (
               <select
                 className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-white"
                 value={form.associateId}
                 onChange={e => handleAssocChange(e.target.value)}
               >
-                {[...associates].sort((a,b) => (a.name||'').localeCompare(b.name||'')).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                {[...eligibleAssociates].sort((a,b) => (a.name||'').localeCompare(b.name||'')).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>
+            ) : associates.length > 0 ? (
+              <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                {ASSOCIATES_ONLY_NOTE} No associates are available to log.
+              </p>
             ) : (
               <input
                 className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm"
@@ -325,7 +355,12 @@ function LogCallInModal({ onClose, onSave, associates, callIns }) {
             </label>
             {category.id === 'tardiness' && (
               <p className="text-xs text-orange-700 bg-orange-50 border border-orange-200 rounded-xl px-3 py-2 mb-2">
-                {TARDY_GRACE_NOTE} Minor tardiness is 6–30 minutes late.
+                {TARDY_GRACE_NOTE}
+              </p>
+            )}
+            {isProtected && (
+              <p className="text-xs text-green-700 bg-green-50 border border-green-200 rounded-xl px-3 py-2 mb-2">
+                {EXCUSED_NO_LOG_NOTE}
               </p>
             )}
             <div className="space-y-1.5">
@@ -343,7 +378,10 @@ function LogCallInModal({ onClose, onSave, associates, callIns }) {
                   <span className={`text-xs font-bold px-2 py-0.5 rounded-full ml-3 flex-shrink-0 ${
                     form.subtypeId === sub.id ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-500'
                   }`}>
-                    {sub.points === 0 ? '0 pts' : `+${sub.points} pt${sub.points !== 1 ? 's' : ''}`}
+                    {sub.occurrenceType === 'ncns' ? 'NCNS floor'
+                      : sub.occurrenceType === 'walkoff' ? 'At least 4'
+                      : sub.points === 0 ? '0 pts'
+                      : '+1 occurrence'}
                   </span>
                 </button>
               ))}
@@ -355,8 +393,11 @@ function LogCallInModal({ onClose, onSave, associates, callIns }) {
             <div className={`rounded-xl px-3 py-2.5 text-xs font-medium flex items-start gap-2 border ${standing.discipline.color} ${standing.discipline.bg} ${standing.discipline.border}`}>
               <Shield size={14} className="mt-0.5 flex-shrink-0" />
               <div>
-                <p><strong>Current 6-month standing:</strong> {standing.points} pt{standing.points !== 1 ? 's' : ''}</p>
+                <p><strong>Current standing:</strong> {standing.points} pt{standing.points !== 1 ? 's' : ''}</p>
                 <p className="mt-0.5 opacity-80">{standing.discipline.emoji} {standing.discipline.label} — {standing.discipline.action}</p>
+                {standing.possibleJobAbandonment && (
+                  <p className="mt-0.5 font-semibold">{JOB_ABANDONMENT_FLAG}</p>
+                )}
                 {standing.streak?.label && (
                   <p className="mt-0.5 opacity-80">{standing.streak.label}</p>
                 )}
@@ -371,9 +412,13 @@ function LogCallInModal({ onClose, onSave, associates, callIns }) {
             <Shield size={14} className="mt-0.5 flex-shrink-0" />
             <div>
               {isProtected ? (
-                <p><strong>0 points</strong> — Protected/emergency category. No points assessed.</p>
+                <p><strong>0 points</strong> — Excused time is not an occurrence and does not need to be logged.</p>
+              ) : subtype.occurrenceType === 'ncns' ? (
+                <p><strong>+1 occurrence</strong> — No call, no show sets standing to at least 3 / 4 / 5 on the 1st / 2nd / 3rd.</p>
+              ) : subtype.occurrenceType === 'walkoff' ? (
+                <p><strong>+1 occurrence</strong> — Leaving without approval sets standing to at least 4 (Final Warning).</p>
               ) : (
-                <p><strong>+{pointValue} point{pointValue !== 1 ? 's' : ''}</strong> added to 6-month rolling total</p>
+                <p><strong>+1 occurrence</strong> added to the shared attendance count</p>
               )}
             </div>
           </div>
@@ -399,6 +444,18 @@ function LogCallInModal({ onClose, onSave, associates, callIns }) {
                 onChange={e => setForm(f => ({ ...f, documentation: e.target.value }))}
               />
             </div>
+          )}
+
+          {(form.subtypeId === 'absence_called_in' || form.subtypeId === 'absence_unexcused') && (
+            <label className="flex items-start gap-2 text-xs text-gray-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={form.calledLessThan2Hours === true}
+                onChange={e => setForm(f => ({ ...f, calledLessThan2Hours: e.target.checked }))}
+              />
+              <span>Called less than 2 hours before the shift (work-file key B)</span>
+            </label>
           )}
 
           {/* Reason */}
@@ -470,13 +527,13 @@ function LogCallInModal({ onClose, onSave, associates, callIns }) {
           {/* PX Policy Info box */}
           <div className="bg-gray-50 border border-gray-200 rounded-xl p-3">
             <p className="text-xs font-bold text-gray-600 mb-1.5 flex items-center gap-1.5">
-              <Info size={12} /> PX Attendance Point Recovery
+              <Info size={12} /> How attendance works
             </p>
             <ul className="text-xs text-gray-500 space-y-0.5">
+              <li>• 1 point = 1 occurrence. Ladder: 1 Coaching, 2 Verbal Warning, 3 Written Warning, 4 Final Warning, 5 Discharge.</li>
               <li>• {POINTS_EXPIRE_LINE}</li>
-              <li>• 60-day clean streak: <strong>−0.5 pt recovery</strong></li>
-              <li>• {RECOVERY_120_LINE}</li>
               <li className="break-words">• {PROTECTED_ZERO_POINT_LINE}</li>
+              <li>• {WORKDAY_REMINDER}</li>
             </ul>
           </div>
 
@@ -500,7 +557,9 @@ function CallInDetailModal({ callIn, onClose, onDelete, associates, allCallIns }
   const subtype  = callIn.subtypeId ? SUBTYPE_MAP[callIn.subtypeId] : null;
   const pts      = getCallInPoints(callIn);
   const standing = callIn.associateId ? getAssociateStanding(allCallIns, callIn.associateId) : null;
-  const isProtected = category?.id === 'protected' || category?.id === 'emergency';
+  const assoc = (associates || []).find(a => a.id === callIn.associateId);
+  const pointsApply = !assoc || isAttendancePointsSubject(assoc);
+  const isProtected = category?.id === 'protected' || category?.id === 'emergency' || pts === 0;
 
   // Badge props — fall back to legacy type display
   const badgeBg   = category?.badge || 'bg-gray-100 text-gray-700';
@@ -559,13 +618,17 @@ function CallInDetailModal({ callIn, onClose, onDelete, associates, allCallIns }
                     {category.icon} {category.label}
                   </span>
                 )}
-                {pts > 0 ? (
+                {!pointsApply ? (
+                  <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-gray-100 text-gray-600 border border-gray-200">
+                    Associates only
+                  </span>
+                ) : pts > 0 ? (
                   <span className={`text-xs px-2.5 py-0.5 rounded-full font-bold border ${pointsColor(pts)}`}>
                     +{pts} pt{pts !== 1 ? 's' : ''}
                   </span>
                 ) : (
                   <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-green-100 text-green-700 border border-green-200">
-                    0 pts — Protected
+                    0 pts — Excused
                   </span>
                 )}
               </div>
@@ -654,10 +717,13 @@ function CallInDetailModal({ callIn, onClose, onDelete, associates, allCallIns }
             <div className={`rounded-xl px-3 py-2.5 text-xs font-medium flex items-start gap-2 border ${standing.discipline.color} ${standing.discipline.bg} ${standing.discipline.border}`}>
               <Shield size={14} className="mt-0.5 flex-shrink-0" />
               <div>
-                <p><strong>Current 6-month standing:</strong> {standing.points} pt{standing.points !== 1 ? 's' : ''}</p>
+                <p><strong>Current standing:</strong> {standing.points} pt{standing.points !== 1 ? 's' : ''}</p>
                 <p className="mt-0.5 opacity-80">
                   {standing.discipline.emoji} <strong>{standing.discipline.label}</strong> — {standing.discipline.action}
                 </p>
+                {standing.possibleJobAbandonment && (
+                  <p className="mt-0.5 font-semibold">{JOB_ABANDONMENT_FLAG}</p>
+                )}
                 {standing.streak?.label && (
                   <p className="mt-0.5 opacity-80">{standing.streak.label}</p>
                 )}
@@ -671,10 +737,10 @@ function CallInDetailModal({ callIn, onClose, onDelete, associates, allCallIns }
           }`}>
             <Shield size={14} className="mt-0.5 flex-shrink-0" />
             <div>
-              {isProtected ? (
-                <p>Protected absence — <strong>0 points</strong> assessed. Documentation on file.</p>
+              {isProtected || pts === 0 ? (
+                <p>Excused / protected — <strong>0 points</strong>. Not counted as an occurrence.</p>
               ) : (
-                <p>+{pts} point{pts !== 1 ? 's' : ''} counted toward 6-month rolling total</p>
+                <p>+1 occurrence counted toward the current 6-month standing</p>
               )}
             </div>
           </div>
@@ -682,12 +748,11 @@ function CallInDetailModal({ callIn, onClose, onDelete, associates, allCallIns }
           {/* Policy callout: point recovery */}
           <div className="bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5">
             <p className="text-xs font-bold text-gray-500 mb-1 flex items-center gap-1.5">
-              <TrendingDown size={12} /> Point Recovery Reminders
+              <TrendingDown size={12} /> Reset rule
             </p>
             <ul className="text-xs text-gray-400 space-y-0.5">
               <li>• {POINTS_EXPIRE_LINE}</li>
-              <li>• 60-day clean streak: −0.5 pt recovery</li>
-              <li>• {RECOVERY_120_LINE}</li>
+              <li>• {WORKDAY_REMINDER}</li>
             </ul>
           </div>
 
@@ -712,7 +777,9 @@ function CallInCard({ callIn, onDelete, associates, allCallIns }) {
   const category  = getCallInCategory(callIn);
   const subtype   = callIn.subtypeId ? SUBTYPE_MAP[callIn.subtypeId] : null;
   const pts       = getCallInPoints(callIn);
-  const isProtected = category?.id === 'protected' || category?.id === 'emergency';
+  const assoc     = (associates || []).find(a => a.id === callIn.associateId);
+  const pointsApply = !assoc || isAttendancePointsSubject(assoc);
+  const isProtected = category?.id === 'protected' || category?.id === 'emergency' || pts === 0;
 
   const badgeBg  = category?.badge || 'bg-gray-100 text-gray-700';
   const typeShort = subtype?.label
@@ -750,7 +817,11 @@ function CallInCard({ callIn, onDelete, associates, allCallIns }) {
             <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${badgeBg}`}>
               {category?.icon} {category?.label?.split('/')[0]?.trim() || callIn.type}
             </span>
-            {isProtected ? (
+            {!pointsApply ? (
+              <span className="text-[11px] px-2 py-0.5 rounded-full font-bold border bg-gray-50 text-gray-600 border-gray-200">
+                Associates only
+              </span>
+            ) : isProtected ? (
               <span className="text-[11px] px-2 py-0.5 rounded-full font-bold border bg-green-50 text-green-700 border-green-200">
                 0 pts
               </span>
@@ -791,7 +862,7 @@ function DisciplineLegend() {
       >
         <div className="flex items-center gap-2 font-semibold text-gray-800">
           <Award size={18} className="text-primary" />
-          PX Progressive Discipline Scale
+          Attendance ladder
         </div>
         <ChevronDown size={16} className={`text-gray-400 transition-transform ${expanded ? 'rotate-180' : ''}`} />
       </button>
@@ -802,23 +873,15 @@ function DisciplineLegend() {
               <span className="text-lg flex-shrink-0">{d.emoji}</span>
               <div className="flex-1 min-w-0">
                 <p className={`text-sm font-bold ${d.color}`}>{d.label}</p>
-                <p className="text-xs text-gray-500">{d.min}–{d.max === Infinity ? '8+' : d.max} pts — {d.action}</p>
+                <p className="text-xs text-gray-500">{d.min === d.max ? `${d.min} pt` : `${d.min}+ pts`} — {d.action}</p>
               </div>
             </div>
           ))}
           <div className="mt-3 pt-3 border-t border-gray-200">
             <p className="text-xs font-bold text-gray-600 mb-1.5 flex items-center gap-1">
-              <TrendingDown size={12} /> Point Recovery
+              <TrendingDown size={12} /> Reset rule
             </p>
             <ul className="text-xs text-gray-500 space-y-1">
-              <li className="flex items-start gap-2">
-                <span className="w-2 h-2 rounded-full bg-green-400 flex-shrink-0 mt-1" />
-                60-day clean streak: <strong>−0.5 pt recovery</strong>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="w-2 h-2 rounded-full bg-blue-400 flex-shrink-0 mt-1" />
-                <span>{RECOVERY_120_LINE}</span>
-              </li>
               <li className="flex items-start gap-2">
                 <span className="w-2 h-2 rounded-full bg-gray-400 flex-shrink-0 mt-1" />
                 {POINTS_EXPIRE_LINE}
@@ -827,10 +890,10 @@ function DisciplineLegend() {
           </div>
           <div className="mt-2">
             <p className="text-xs font-bold text-gray-600 mb-1.5 flex items-center gap-1">
-              <Shield size={12} /> Zero-Point Categories
+              <Shield size={12} /> Excused time
             </p>
             <p className="text-xs text-gray-500 break-words">
-              {PROTECTED_ZERO_POINT_LINE}. Health Code · Emergency (with documentation) · Manager Discretion Waiver
+              {PROTECTED_ZERO_POINT_LINE} {EXCUSED_NO_LOG_NOTE}
             </p>
           </div>
         </div>
@@ -844,33 +907,31 @@ function DisciplineLegend() {
 // ─────────────────────────────────────────────────────────────────────────────
 function PointValuesBox() {
   const rows = [
-    { text: 'Tardiness Minor (6–30 min):', pts: '0.5 pt' },
-    { text: TARDY_GRACE_NOTE, pts: null, note: true },
-    { text: 'Tardiness Moderate (31–60 min):', pts: '1.0 pt' },
-    { text: 'Tardiness Severe (60+ min):', pts: '1.5 pts' },
-    { text: 'Early Departure (with notice):', pts: '1.0 pt' },
-    { text: 'Early Departure (no notice):', pts: '2.0 pts' },
-    { text: 'Called-in absence:', pts: '1.0 pt' },
-    { text: 'Unexcused Absence:', pts: '2.0 pts' },
-    { text: 'No-Show (no contact):', pts: '3.0 pts' },
-    { text: PROTECTED_ZERO_POINT_LINE, pts: null, wrap: true },
-    { text: 'Emergency (with documentation):', pts: '0 pts' },
-    { text: '60-day clean streak:', pts: '−0.5 pt recovery' },
-    { text: RECOVERY_120_LINE, pts: null, wrap: true },
-    { text: POINTS_EXPIRE_LINE, pts: null, wrap: true },
+    { text: '1 point = 1 occurrence (unexcused absence or tardy).', wrap: true },
+    { text: TARDY_GRACE_NOTE, note: true, wrap: true },
+    { text: 'Absence: not pre-approved, more than 2 hours late, or missed 2+ hours of the shift.', wrap: true },
+    { text: 'Ladder: 1 Coaching · 2 Verbal Warning · 3 Written Warning · 4 Final Warning · 5 Discharge.', wrap: true },
+    { text: 'No call, no show: at least 3 / 4 / 5 on the 1st / 2nd / 3rd in the active period.', wrap: true },
+    { text: 'Leaving early without approval or walking out: at least 4 (Final Warning).', wrap: true },
+    { text: 'Absences, tardies, and NCNS share one count. After a floor, each later occurrence moves standing to the next level, capped at 5.', wrap: true },
+    { text: PROTECTED_ZERO_POINT_LINE, wrap: true },
+    { text: EXCUSED_NO_LOG_NOTE, wrap: true },
+    { text: POINTS_EXPIRE_LINE, wrap: true },
+    { text: 'Three consecutive scheduled days of no call, no show: Possible job abandonment.', wrap: true },
+    { text: ASSOCIATES_ONLY_NOTE, wrap: true },
+    { text: WORKDAY_REMINDER, wrap: true },
   ];
 
   return (
     <div className="bg-white rounded-xl shadow-sm p-4">
-      <p className="text-sm font-bold text-gray-800 mb-3">Point Values by Incident Type</p>
+      <p className="text-sm font-bold text-gray-800 mb-3">How attendance works</p>
       <ul className="space-y-1.5">
         {rows.map((row) => (
           <li
             key={row.text}
-            className={`text-xs ${row.note ? 'text-orange-700' : 'text-gray-600'} ${row.wrap ? 'break-words leading-relaxed' : 'flex items-start justify-between gap-3'}`}
+            className={`text-xs ${row.note ? 'text-orange-700' : 'text-gray-600'} break-words leading-relaxed`}
           >
-            <span className={row.wrap ? '' : 'min-w-0'}>{row.text}</span>
-            {row.pts && <strong className="text-gray-800 flex-shrink-0">{row.pts}</strong>}
+            {row.text}
           </li>
         ))}
       </ul>
@@ -898,7 +959,7 @@ function AssociateReportPicker({ associates, callIns, onPrint }) {
       </p>
       <p className="text-xs text-gray-400 mb-3">
         Select an associate to generate a personalized attendance summary they can review and sign.
-        Includes their 6-month incidents, current standing, clean streak, and the full discipline scale.
+        Includes their current standing, occurrences in the active 6-month period, and the attendance ladder.
       </p>
 
       <div className="flex gap-2 items-start">
@@ -908,7 +969,7 @@ function AssociateReportPicker({ associates, callIns, onPrint }) {
           className="flex-1 border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-white"
         >
           <option value="">— Select associate —</option>
-          {[...associates].sort((a,b) => (a.name||'').localeCompare(b.name||'')).map(a => (
+          {[...associates].filter(isAttendancePointsSubject).sort((a,b) => (a.name||'').localeCompare(b.name||'')).map(a => (
             <option key={a.id} value={a.id}>{a.name}</option>
           ))}
         </select>
@@ -952,10 +1013,10 @@ function AssociateReportPicker({ associates, callIns, onPrint }) {
 function PointsLeaderboard({ callIns, associates, onPrintAssociate }) {
   const rows = useMemo(() => {
     return associates
+      .filter(isAttendancePointsSubject)
       .map(a => {
-        const pts   = getEffectivePoints(callIns, a.id);
-        const count = get90DayCallIns(callIns, a.id).length;
-        return { name: a.name, pts, count, rawPts: get90DayPoints(callIns, a.id), streak: getCleanStreak(callIns, a.id) };
+        const standing = getAssociateStanding(callIns, a.id);
+        return { name: a.name, pts: standing.points, count: standing.occurrenceCount, rawPts: standing.rawPoints, streak: standing.streak, abandonment: standing.possibleJobAbandonment };
       })
       .filter(r => r.count > 0)
       .sort((a, b) => b.pts - a.pts)
@@ -968,8 +1029,8 @@ function PointsLeaderboard({ callIns, associates, onPrintAssociate }) {
     <div className="bg-white rounded-xl shadow-sm p-4">
       <div className="flex items-center gap-2 font-semibold text-gray-800 mb-3">
         <Shield size={18} className="text-primary" />
-        6-Month Attendance Points
-        <span className="ml-auto text-xs text-gray-400 font-normal">Rolling window</span>
+        Attendance standing
+        <span className="ml-auto text-xs text-gray-400 font-normal">6 months from last occurrence</span>
       </div>
       <div className="space-y-2.5">
         {rows.map(r => {
@@ -998,37 +1059,28 @@ function PointsLeaderboard({ callIns, associates, onPrintAssociate }) {
                     </span>
                   </div>
                 </div>
-                {/* Progress bar — 8 pts = critical */}
                 <div className="w-full bg-gray-100 rounded-full h-1.5">
                   <div
                     className={`h-1.5 rounded-full transition-all ${
-                      r.pts < 2 ? 'bg-green-500'
-                      : r.pts < 4 ? 'bg-blue-500'
-                      : r.pts < 6 ? 'bg-yellow-400'
-                      : r.pts < 8 ? 'bg-orange-500'
+                      r.pts <= 0 ? 'bg-green-500'
+                      : r.pts <= 2 ? 'bg-blue-500'
+                      : r.pts === 3 ? 'bg-yellow-400'
+                      : r.pts === 4 ? 'bg-orange-500'
                       : 'bg-red-600'
                     }`}
-                    style={{ width: `${Math.min(100, (r.pts / 8) * 100)}%` }}
+                    style={{ width: `${Math.min(100, (r.pts / 5) * 100)}%` }}
                   />
                 </div>
                 <div className="flex items-center justify-between mt-0.5">
                   <p className={`text-[10px] ${d.color} font-medium`}>{d.emoji} {d.label}</p>
-                  {/* Recovery streak indicator */}
-                  {r.streak.recovery > 0 ? (
-                    <span className="text-[10px] text-green-600 font-semibold">
-                      🌿 −{r.streak.recovery} recovery ({r.streak.days}d clean)
-                    </span>
-                  ) : r.streak.days >= 0 && r.count > 0 ? (
+                  {r.streak.days >= 0 && r.count > 0 ? (
                     <span className="text-[10px] text-gray-400">
-                      {r.streak.days}d clean
+                      {r.streak.days}d since last occurrence
                     </span>
                   ) : null}
                 </div>
-                {/* Show raw vs effective when recovery is active */}
-                {r.streak.recovery > 0 && (
-                  <p className="text-[10px] text-gray-400 mt-0.5">
-                    Raw: {r.rawPts} pts → Effective: <strong>{r.pts} pts</strong> after recovery
-                  </p>
+                {r.abandonment && (
+                  <p className="text-[10px] text-red-600 font-semibold mt-0.5">{JOB_ABANDONMENT_FLAG}</p>
                 )}
               </div>
             </div>
@@ -1038,16 +1090,13 @@ function PointsLeaderboard({ callIns, associates, onPrintAssociate }) {
       {/* Recovery rule reminder */}
       <div className="mt-3 pt-3 border-t border-gray-100 flex items-start gap-1.5 text-[10px] text-gray-400">
         <TrendingDown size={11} className="mt-0.5 text-green-500 shrink-0" />
-        <span>
-          Recovery: <strong className="text-green-600">−0.5 pt</strong> after 60 clean days ·{' '}
-          <strong className="text-green-600">−1.0 pt</strong> after 120 clean days (replaces the 60-day, not added to it) · Applied automatically
-        </span>
+        <span>{POINTS_EXPIRE_LINE}</span>
       </div>
       {/* Legend */}
       <div className="flex gap-2 flex-wrap mt-2 pt-2 border-t border-gray-100">
         {DISCIPLINE_LEVELS.map(d => (
           <span key={d.label} className="text-[10px] text-gray-500 flex items-center gap-1">
-            {d.emoji} {d.min}–{d.max === Infinity ? '8+' : d.max}pts: {d.label}
+            {d.emoji} {d.min}{d.max === Infinity || d.min !== d.max ? '+' : ''} pt: {d.label}
           </span>
         ))}
       </div>
@@ -1129,9 +1178,9 @@ export default function CallIns() {
       <table>
         <thead><tr><th>Associate</th><th>6-Month Points</th><th>Incidents</th><th>Discipline Level</th></tr></thead>
         <tbody>
-          ${[...associates].sort((a,b) => (a.name||'').localeCompare(b.name||'')).map(a => {
+          ${[...associates].filter(isAttendancePointsSubject).sort((a,b) => (a.name||'').localeCompare(b.name||'')).map(a => {
             const pts = getEffectivePoints(callIns, a.id);
-            const cnt = get90DayCallIns(callIns, a.id).length;
+            const cnt = getAssociateStanding(callIns, a.id).occurrenceCount;
             if (cnt === 0) return '';
             const d   = getDisciplineLevel(pts);
             return '<tr>' +
@@ -1147,12 +1196,13 @@ export default function CallIns() {
       <div class="legend">
         <div class="legend-title">Progressive Discipline Scale</div>
         <div class="legend-grid">
-          <div class="legend-item">✅ 0–1.9 pts: Good Standing</div>
-          <div class="legend-item">💬 2–3.9 pts: Coaching</div>
-          <div class="legend-item">📋 4–5.9 pts: First Written Warning</div>
-          <div class="legend-item">⚠️ 6–7.9 pts: Final Written Warning</div>
-          <div class="legend-item">🔴 8+ pts: Termination Eligible</div>
-          <div class="legend-item">🛡️ Protected absences = 0 points</div>
+          <div class="legend-item">✅ 0 pts: Good Standing</div>
+          <div class="legend-item">💬 1 pt: Coaching</div>
+          <div class="legend-item">🗣️ 2 pts: Verbal Warning</div>
+          <div class="legend-item">📋 3 pts: Written Warning</div>
+          <div class="legend-item">⚠️ 4 pts: Final Warning</div>
+          <div class="legend-item">🔴 5 pts: Discharge</div>
+          <div class="legend-item">🛡️ Excused time = 0 points</div>
         </div>
       </div>`;
     const filterBits = [];
@@ -1289,7 +1339,7 @@ export default function CallIns() {
           >
             <div className="flex items-center gap-2 font-semibold text-gray-800">
               <Award size={18} className="text-primary" />
-              Policy & points
+              How attendance works
             </div>
             <ChevronDown size={16} className={`text-gray-400 transition-transform ${policyOpen ? 'rotate-180' : ''}`} />
           </button>
