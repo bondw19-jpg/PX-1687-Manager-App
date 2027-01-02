@@ -7,6 +7,7 @@ import { useAppStore } from '../store/appStore';
 import { openPrintWindow, statsRowHtml, badgeHtml } from '../lib/printReport';
 import { toast, confirmDialog } from '../lib/uiDialog';
 import { liveItems } from '../lib/softDelete';
+import { pickerAssociates } from '../lib/associateArchive';
 
 const PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'];
 const STATUSES = ['To Do', 'In Progress', 'Done'];
@@ -201,7 +202,7 @@ function TaskCard({ task, onEdit, onDelete, onStatusChange }) {
 export default function Tasks() {
   const { tasks: allTasks, addTask, updateTask, deleteTask, associates: allAssociates } = useAppStore();
   const tasks = liveItems(allTasks);
-  const associates = liveItems(allAssociates);
+  const associates = pickerAssociates(liveItems(allAssociates));
   const [showAdd, setShowAdd] = useState(false);
   const [editTask, setEditTask] = useState(null);
   const [search, setSearch] = useState('');

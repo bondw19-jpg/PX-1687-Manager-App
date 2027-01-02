@@ -7,6 +7,7 @@ import { useAppStore } from '../store/appStore';
 import { openPrintWindow, statsRowHtml, starsHtml } from '../lib/printReport';
 import { toast, confirmDialog } from '../lib/uiDialog';
 import { liveItems } from '../lib/softDelete';
+import { filterRecordsByArchive, pickerAssociates } from '../lib/associateArchive';
 
 const REVIEW_CATS = ['Attendance', 'Attitude', 'Performance', 'Teamwork', 'Food Safety'];
 
@@ -141,8 +142,9 @@ function ReviewModal({ review, associates, onClose, onSave }) {
 
 export default function Reviews() {
   const { reviews: allReviews, addReview, updateReview, deleteReview, associates: allAssociates } = useAppStore();
-  const reviews = liveItems(allReviews);
   const associates = liveItems(allAssociates);
+  const reviews = filterRecordsByArchive(liveItems(allReviews), associates, false);
+  const reviewAssociates = pickerAssociates(associates);
   const [search, setSearch] = useState('');
   const [showAdd, setShowAdd] = useState(false);
   const [editReview, setEditReview] = useState(null);
@@ -279,7 +281,7 @@ export default function Reviews() {
 
       {showAdd && (
         <ReviewModal
-          associates={associates}
+          associates={reviewAssociates}
           onClose={() => setShowAdd(false)}
           onSave={addReview}
         />
@@ -287,7 +289,7 @@ export default function Reviews() {
       {editReview && (
         <ReviewModal
           review={editReview}
-          associates={associates}
+          associates={reviewAssociates}
           onClose={() => setEditReview(null)}
           onSave={(data) => updateReview(editReview.id, data)}
         />

@@ -42,6 +42,7 @@ import {
   dateMatchesMonthYear,
 } from '../lib/localDate';
 import { liveItems, liveCallIns } from '../lib/softDelete';
+import { filterRecordsByArchive, pickerAssociates } from '../lib/associateArchive';
 
 export {
   getCallInPoints,
@@ -1112,6 +1113,9 @@ export default function CallIns() {
   const { callIns: allCallIns, addCallIn, deleteCallIn, associates: allAssociates } = useAppStore();
   const associates = liveItems(allAssociates);
   const callIns = liveCallIns(allCallIns, allAssociates);
+  const [includeArchived, setIncludeArchived] = useState(false);
+  const visibleCallIns = filterRecordsByArchive(callIns, associates, includeArchived);
+  const dayToDayAssociates = includeArchived ? associates : pickerAssociates(associates);
   const [showModal, setShowModal] = useState(false);
   const [search,    setSearch]    = useState('');
   const [monthFilter, setMonthFilter] = useState('All Months');
@@ -1121,7 +1125,7 @@ export default function CallIns() {
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : false
   );
 
-  const filtered = callIns.filter(c => {
+  const filtered = visibleCallIns.filter(c => {
     const matchSearch = c.associateName?.toLowerCase().includes(search.toLowerCase()) || c.date?.includes(search);
     const matchMonth  = monthFilter === 'All Months' ||
       dateMatchesMonthYear(c.date, MONTHS.indexOf(monthFilter), yearFilter);
@@ -1179,7 +1183,7 @@ export default function CallIns() {
       <table>
         <thead><tr><th>Associate</th><th>6-Month Points</th><th>Incidents</th><th>Discipline Level</th></tr></thead>
         <tbody>
-          ${[...associates].filter(isAttendancePointsSubject).sort((a,b) => (a.name||'').localeCompare(b.name||'')).map(a => {
+          ${[...dayToDayAssociates].filter(isAttendancePointsSubject).sort((a,b) => (a.name||'').localeCompare(b.name||'')).map(a => {
             const pts = getEffectivePoints(callIns, a.id);
             const cnt = getAssociateStanding(callIns, a.id).occurrenceCount;
             if (cnt === 0) return '';
@@ -1225,21 +1229,21 @@ export default function CallIns() {
   };
 
   const currentMonth = currentLocalMonth();
-  const totalCallIns = callIns.length;
-  const thisMonth    = callIns.filter(c => c.date?.startsWith(currentMonth)).length;
+  const totalCallIns = visibleCallIns.length;
+  const thisMonth    = visibleCallIns.filter(c => c.date?.startsWith(currentMonth)).length;
 
   // Points totals (current month)
-  const totalPtsThisMonth = callIns
+  const totalPtsThisMonth = visibleCallIns
     .filter(c => c.date?.startsWith(currentMonth))
     .reduce((s, c) => s + getCallInPoints(c), 0);
 
   // Count by broad categories
-  const noShows  = callIns.filter(c => c.categoryId === 'absence' || c.type === 'No-Show').length;
-  const tardies  = callIns.filter(c => c.categoryId === 'tardiness' || c.type === 'Late/Tardy').length;
+  const noShows  = visibleCallIns.filter(c => c.categoryId === 'absence' || c.type === 'No-Show').length;
+  const tardies  = visibleCallIns.filter(c => c.categoryId === 'tardiness' || c.type === 'Late/Tardy').length;
 
   // Day-of-week analysis
   const dayMap = { Sun:0, Mon:0, Tue:0, Wed:0, Thu:0, Fri:0, Sat:0 };
-  callIns.forEach(c => {
+  visibleCallIns.forEach(c => {
     if (c.date) {
       const d = parseLocalDate(c.date);
       if (!d) return;
@@ -1254,7 +1258,7 @@ export default function CallIns() {
 
   // Frequency chart
   const frequencyMap = {};
-  callIns.forEach(c => { if (c.associateName) frequencyMap[c.associateName] = (frequencyMap[c.associateName] || 0) + 1; });
+  visibleCallIns.forEach(c => { if (c.associateName) frequencyMap[c.associateName] = (frequencyMap[c.associateName] || 0) + 1; });
   const chartData = Object.entries(frequencyMap)
     .map(([name, count]) => ({ name, count }))
     .sort((a, b) => b.count - a.count).slice(0, 8);
@@ -1290,6 +1294,20 @@ export default function CallIns() {
             <Printer size={14} /> Print
           </button>
         </div>
+        <div className="flex items-center justify-between gap-3 bg-white rounded-xl px-3 py-2.5 shadow-sm border border-gray-100">
+          <div>
+            <p className="text-xs font-semibold text-gray-700">Active associates</p>
+            <p className="text-[11px] text-gray-400">Archived records stay saved and can be included here.</p>
+          </div>
+          <label className="flex items-center gap-2 text-xs font-semibold text-gray-700 flex-shrink-0">
+            <input
+              type="checkbox"
+              checked={includeArchived}
+              onChange={e => setIncludeArchived(e.target.checked)}
+            />
+            Include archived
+          </label>
+        </div>
         <div className="grid grid-cols-[1fr_84px] gap-2">
           <select className="min-w-0 border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white shadow-sm"
             value={monthFilter} onChange={e => setMonthFilter(e.target.value)}>
@@ -1300,7 +1318,7 @@ export default function CallIns() {
             disabled={monthFilter === 'All Months'}>
             {Array.from(new Set([
               new Date().getFullYear(),
-              ...callIns.map(c => parseLocalDate(c.date)?.getFullYear()).filter(Boolean),
+              ...visibleCallIns.map(c => parseLocalDate(c.date)?.getFullYear()).filter(Boolean),
             ])).sort((a, b) => b - a).map(y => (
               <option key={y} value={String(y)}>{y}</option>
             ))}
@@ -1327,7 +1345,7 @@ export default function CallIns() {
         ) : (
           <div className="space-y-2">
             {filtered.map(c => (
-              <CallInCard key={c.id} callIn={c} onDelete={deleteCallIn} associates={associates} allCallIns={callIns} />
+              <CallInCard key={c.id} callIn={c} onDelete={deleteCallIn} associates={associates} allCallIns={visibleCallIns} />
             ))}
           </div>
         )}
@@ -1363,7 +1381,7 @@ export default function CallIns() {
                 ))}
               </div>
 
-              {callIns.length > 0 && (
+              {visibleCallIns.length > 0 && (
                 <div className="grid grid-cols-2 gap-3">
                   <div className={`rounded-xl p-3 shadow-sm border text-center ${getDisciplineLevel(totalPtsThisMonth).bg} ${getDisciplineLevel(totalPtsThisMonth).border}`}>
                     <p className="text-xs text-gray-400 mb-0.5">Pts this month</p>
@@ -1380,8 +1398,8 @@ export default function CallIns() {
                 </div>
               )}
 
-              <AssociateReportPicker associates={associates} callIns={callIns} onPrint={handlePrintAssociate} />
-              <PointsLeaderboard callIns={callIns} associates={associates} onPrintAssociate={handlePrintAssociate} />
+              <AssociateReportPicker associates={dayToDayAssociates} callIns={callIns} onPrint={handlePrintAssociate} />
+              <PointsLeaderboard callIns={callIns} associates={dayToDayAssociates} onPrintAssociate={handlePrintAssociate} />
               <PointValuesBox />
               <DisciplineLegend />
 
@@ -1405,14 +1423,14 @@ export default function CallIns() {
                 )}
               </div>
 
-              {callIns.length > 0 && (
+              {visibleCallIns.length > 0 && (
                 <div className="bg-white rounded-xl shadow-sm p-4 border border-gray-100">
                   <p className="font-semibold text-gray-800 mb-3 flex items-center gap-2">
                     <Shield size={16} className="text-primary" /> Category Breakdown
                   </p>
                   <div className="space-y-2">
                     {PX_ATTENDANCE_POLICY.categories.map(cat => {
-                      const cnt = callIns.filter(c => c.categoryId === cat.id || (
+                      const cnt = visibleCallIns.filter(c => c.categoryId === cat.id || (
                         !c.categoryId && (
                           (cat.id === 'absence' && (c.type === 'No-Show' || c.type === 'Unexcused')) ||
                           (cat.id === 'tardiness' && c.type === 'Late/Tardy') ||
@@ -1431,7 +1449,7 @@ export default function CallIns() {
                             <div className="w-full bg-gray-100 rounded-full h-1.5">
                               <div
                                 className="h-1.5 rounded-full bg-primary"
-                                style={{ width: `${Math.min(100, (cnt / callIns.length) * 100)}%` }}
+                                style={{ width: `${Math.min(100, (cnt / visibleCallIns.length) * 100)}%` }}
                               />
                             </div>
                           </div>
@@ -1452,7 +1470,7 @@ export default function CallIns() {
         <LogCallInModal
           onClose={() => setShowModal(false)}
           onSave={addCallIn}
-          associates={associates}
+          associates={pickerAssociates(associates)}
           callIns={callIns}
         />
       )}

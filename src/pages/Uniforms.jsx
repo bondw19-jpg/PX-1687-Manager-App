@@ -11,6 +11,7 @@ import { colorOptionsFor, displayUniformMeta, normalizeUniformSize } from '../li
 import { todayLocalDate } from '../lib/localDate';
 import { toast, confirmDialog } from '../lib/uiDialog';
 import { liveItems } from '../lib/softDelete';
+import { isArchivedAssociate, pickerAssociates } from '../lib/associateArchive';
 import { isAdminUser } from '../lib/roles';
 import {
   buildUniformView,
@@ -113,7 +114,7 @@ function SheetModal({ onClose, children }) {
 function UniformModal({ record, associates, onClose }) {
   const { addUniformCheck, updateUniformCheck } = useAppStore();
   const options = useMemo(() => {
-    const list = [...associates].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    const list = [...pickerAssociates(associates)].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
     if (record?.associateId && !list.some(a => a.id === record.associateId)) {
       list.unshift({ id: record.associateId, name: record.associateName || 'Former associate', status: 'inactive' });
     }
@@ -282,7 +283,7 @@ function IssueModal({ associates, view, onClose }) {
             <Field label="Associate">
               <select value={form.associateId} onChange={e => setField('associateId', e.target.value)} className="form-select">
                 <option value="">Select associate...</option>
-                {[...associates].filter(a => a.status !== 'inactive').sort((a, b) => (a.name || '').localeCompare(b.name || '')).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                {[...pickerAssociates(associates)].sort((a, b) => (a.name || '').localeCompare(b.name || '')).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>
             </Field>
             <Field label="Quantity"><input type="number" min="1" value={form.qty} onChange={e => setField('qty', e.target.value)} className="form-input" /></Field>
@@ -418,10 +419,12 @@ function Uniforms() {
   const query = queries[activeTab] || '';
   const setQuery = (value) => setQueries(prev => ({ ...prev, [activeTab]: value }));
 
-  const checks = uniforms.map(r => ({
-    ...r,
-    associateName: resolveAssociateName(associates, r.associateId, r.associateName),
-  }));
+  const checks = uniforms
+    .filter(r => !isArchivedAssociate(associates.find(a => a.id === r.associateId)))
+    .map(r => ({
+      ...r,
+      associateName: resolveAssociateName(associates, r.associateId, r.associateName),
+    }));
 
   const filteredChecks = useMemo(() => {
     const q = (queries.checks || '').trim().toLowerCase();

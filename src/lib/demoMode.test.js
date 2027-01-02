@@ -59,6 +59,8 @@ describe('demo isolation', () => {
 
     const names = useAppStore.getState().associates.map(a => a.name);
     expect(names).toContain('Demo Alex');
+    expect(names).toContain('Demo Evan');
+    expect(names).toContain('Demo Fran');
     expect(names).not.toContain('Real Person');
     expect(useAppStore.getState().user.uid).toBe('demo_user');
 

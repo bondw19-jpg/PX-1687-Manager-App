@@ -33,6 +33,7 @@ import {
 import { useAppStore } from '../store/appStore';
 import { getCallInPoints, getCallInDisplayLabel, isAttendancePointsSubject } from '../lib/attendancePoints';
 import { liveItems, liveCallIns } from '../lib/softDelete';
+import { filterRecordsByArchive, rosterAssociates } from '../lib/associateArchive';
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
@@ -273,6 +274,7 @@ function generateActivities({
   // ── 7. Work file entries (all manual + auto rows, plus save-level activity) ──
   Object.entries(workFiles).forEach(([assocId, wf]) => {
     const assoc = associates.find(a => a.id === assocId);
+    if (!assoc) return;
     const assocName = assoc?.name || 'Associate';
 
     // 7a. One "file updated" card based on savedAt — always fires when the file
@@ -692,12 +694,12 @@ export default function ActivityFeed({ maxItems = 30, compact = false }) {
 
   // Generate all activities
   const allActivities = useMemo(() => generateActivities({
-    callIns: liveCallIns(callIns, associates),
-    associates: liveItems(associates),
+    callIns: filterRecordsByArchive(liveCallIns(callIns, associates), associates, false),
+    associates: rosterAssociates(liveItems(associates)),
     tasks: liveItems(tasks),
     announcements: liveItems(announcements),
     teamNotes: liveItems(teamNotes),
-    reviews: liveItems(reviews),
+    reviews: filterRecordsByArchive(liveItems(reviews), associates, false),
     teamEvents, workFiles, lendBorrow: liveItems(lendBorrow), changeOrders: liveItems(changeOrders),
   }), [callIns, associates, tasks, announcements, teamNotes, reviews, teamEvents, workFiles, lendBorrow, changeOrders]);
 

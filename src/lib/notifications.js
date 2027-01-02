@@ -34,6 +34,11 @@ import {
 } from './attendancePoints.js';
 import { parseLocalDate } from './localDate.js';
 import { liveItems, liveCallIns, liveWorkFileRows } from './softDelete.js';
+import { associateDisplayStatus, filterRecordsByArchive, rosterAssociates } from './associateArchive.js';
+
+function associateStatusIsActiveForReviews(associate) {
+  return associateDisplayStatus(associate) === 'Active';
+}
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
@@ -79,8 +84,8 @@ export function generateNotifications({
 } = {}) {
   const alerts = [];
   const today  = new Date();
-  const liveAssociates = liveItems(associates);
-  const visibleCallIns = liveCallIns(callIns, associates);
+  const liveAssociates = rosterAssociates(liveItems(associates));
+  const visibleCallIns = filterRecordsByArchive(liveCallIns(callIns, associates), associates, false);
   tasks = liveItems(tasks);
   announcements = liveItems(announcements);
   reviews = liveItems(reviews);
@@ -305,7 +310,7 @@ export function generateNotifications({
 
   // ── 6. PERFORMANCE REVIEWS: no review or review due (90+ days) ───────────
   liveAssociates
-    .filter(a => a.status === 'active')
+    .filter(a => associateStatusIsActiveForReviews(a))
     .forEach(a => {
       const latestReview = reviews
         .filter(r => r.associateId === a.id)

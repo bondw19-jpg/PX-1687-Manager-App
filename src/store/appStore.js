@@ -48,7 +48,7 @@ import {
   localStore,
   DEMO_STORAGE_KEY,
 } from '../lib/demoMode';
-import { buildDemoSeed, DEMO_USER } from '../lib/demoSeed';
+import { buildDemoSeed, DEMO_USER, ensureDemoArchiveSeed } from '../lib/demoSeed';
 
 // Returns only the first name (first word) from a full name string
 function firstName(str) {
@@ -1311,7 +1311,7 @@ export const useAppStore = create(
         if (savedState?.user?.uid === 'demo_user' && Array.isArray(savedState.associates)) {
           set({
             ...buildDemoSeed(),
-            ...savedState,
+            ...ensureDemoArchiveSeed(savedState),
             user: DEMO_USER,
             dbReady: false,
             dbMode: 'local',

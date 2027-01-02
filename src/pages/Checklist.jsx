@@ -11,6 +11,7 @@ import { openPrintWindow, statsRowHtml } from '../lib/printReport';
 import { toast, confirmDialog } from '../lib/uiDialog';
 import { checklistItems } from '../lib/checklistMerge';
 import { liveItems } from '../lib/softDelete';
+import { pickerAssociates } from '../lib/associateArchive';
 
 // ─── Shift Checklist (existing Opening / Mid / Closing) ───────────────────────
 const SHIFTS      = ['opening', 'mid', 'closing'];
@@ -204,7 +205,7 @@ function ShiftTab() {
 // ─── Custom Checklist Editor Modal ────────────────────────────────────────────
 function CustomChecklistModal({ checklist, onSave, onClose }) {
   const { associates: allAssociates } = useAppStore();
-  const associates = liveItems(allAssociates);
+  const associates = pickerAssociates(liveItems(allAssociates));
   const isNew = !checklist;
   const [name, setName]       = useState(checklist?.name || '');
   const [items, setItems]     = useState(checklist?.items || []);
