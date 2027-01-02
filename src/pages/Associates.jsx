@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Eye, FileText, Pencil, Trash2, Search, Star, X, Plus, Phone, Calendar, User, Users, UserPlus, Shield, AlertTriangle, Printer } from 'lucide-react';
+import { Eye, FileText, Pencil, Trash2, Search, Star, X, Plus, Phone, Calendar, User, Users, UserPlus, Shield, AlertTriangle, Printer, Archive, RotateCcw } from 'lucide-react';
 import Header from '../components/Header';
 import DesktopPageHeader from '../components/DesktopPageHeader';
 import { useAppStore } from '../store/appStore';
 import WorkFileModal from '../components/WorkFileModal';
+import ArchivedAssociateRecord from '../components/ArchivedAssociateRecord';
 import {
   getEffectivePoints,
   getWindowCallIns,
@@ -22,6 +23,17 @@ import {
 import { openPrintWindow, statsRowHtml, badgeHtml, disciplineColor, disciplineLabel } from '../lib/printReport';
 import { toast, confirmDialog } from '../lib/uiDialog';
 import { liveItems, liveCallIns } from '../lib/softDelete';
+import { isManagerUser } from '../lib/roles';
+import {
+  archivedAssociates,
+  associateDisplayStatus,
+  associateLeaveDate,
+  didMoveToArchive,
+  isArchivedAssociate,
+  isOnLeaveAssociate,
+  reactivateAssociatePatch,
+  rosterAssociates,
+} from '../lib/associateArchive';
 
 const POSITIONS = ['All Positions', 'FOH', 'BOH', 'Cook', 'Shift Lead', 'Manager'];
 const POSITION_COLORS = {
@@ -31,7 +43,8 @@ const POSITION_COLORS = {
   'Shift Lead': 'bg-purple-50 text-purple-700 border-purple-200',
   'Manager':    'bg-red-50 text-primary border-red-200',
 };
-const STATUSES = ['All Status', 'Active', 'Inactive', 'On Leave'];
+const STATUSES = ['All Status', 'Active', 'On Leave'];
+const ARCHIVE_STATUSES = ['All Archived', 'Inactive', 'Terminated'];
 const COLORS = ['bg-red-500', 'bg-blue-500', 'bg-green-500', 'bg-purple-500', 'bg-orange-500', 'bg-pink-500'];
 
 function getColor(name) {
@@ -306,9 +319,10 @@ function ViewAssociateModal({ associate, onClose }) {
 
           <div className="flex gap-2">
             <span className={`px-3 py-1 rounded-full text-xs font-semibold ${
-              associate.status === 'active' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'
+              isOnLeaveAssociate(associate) ? 'bg-amber-100 text-amber-800' :
+              associateDisplayStatus(associate) === 'Active' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'
             }`}>
-              {associate.status === 'active' ? 'Active' : 'Inactive'}
+              {associateDisplayStatus(associate)}
             </span>
             <span className={`px-3 py-1 rounded-full text-xs font-semibold ${
               associate.cleanStatus === 'clean' ? 'bg-green-100 text-green-700' :
@@ -326,16 +340,22 @@ function ViewAssociateModal({ associate, onClose }) {
 }
 
 export default function Associates() {
-  const { associates: allAssociates, addAssociate, updateAssociate, deleteAssociate, callIns: allCallIns, workFiles, saveWorkFile } = useAppStore();
+  const { associates: allAssociates, addAssociate, updateAssociate, deleteAssociate, callIns: allCallIns, user } = useAppStore();
   const associates = liveItems(allAssociates);
+  const roster = rosterAssociates(associates);
+  const archived = archivedAssociates(associates);
   const callIns = liveCallIns(allCallIns, allAssociates);
+  const canReactivate = isManagerUser(user);
   const [searchParams, setSearchParams] = useSearchParams();
+  const [tab, setTab] = useState('team');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All Status');
+  const [archiveStatusFilter, setArchiveStatusFilter] = useState('All Archived');
   const [positionFilter, setPositionFilter] = useState('All Positions');
   const [showAddModal, setShowAddModal] = useState(false);
   const [editAssociate, setEditAssociate] = useState(null);
   const [viewAssociate, setViewAssociate] = useState(null);
+  const [archiveAssociate, setArchiveAssociate] = useState(null);
   const [workFileAssociate, setWorkFileAssociate] = useState(null);
 
   // Deep-link from Activity Feed: /team?workfile=<id>
@@ -344,29 +364,39 @@ export default function Associates() {
     if (!wfId || associates.length === 0) return;
     const assoc = associates.find(a => a.id === wfId);
     if (assoc) {
+      if (isArchivedAssociate(assoc)) {
+        setTab('archive');
+        setArchiveAssociate(assoc);
+      }
       setWorkFileAssociate(assoc);
       // Remove the query param so back/refresh doesn't re-open
       setSearchParams({}, { replace: true });
     }
   }, [searchParams, associates, setSearchParams]);
 
+  const rosterStatusMatch = (a) =>
+    statusFilter === 'All Status' ||
+    (statusFilter === 'Active' && associateDisplayStatus(a) === 'Active') ||
+    (statusFilter === 'On Leave' && isOnLeaveAssociate(a));
+
+  const archiveStatusMatch = (a) =>
+    archiveStatusFilter === 'All Archived' || associateDisplayStatus(a) === archiveStatusFilter;
+
   const handlePrintRoster = () => {
-    const list = associates.filter(a => {
+    const source = tab === 'archive' ? archived : roster;
+    const list = source.filter(a => {
       const ms = a.name?.toLowerCase().includes(search.toLowerCase());
-      const mst = statusFilter === 'All Status' ||
-        (statusFilter === 'Active' && a.status === 'active') ||
-        (statusFilter === 'Inactive' && a.status === 'inactive') ||
-        (statusFilter === 'On Leave' && a.status === 'on_leave');
+      const mst = tab === 'archive' ? archiveStatusMatch(a) : rosterStatusMatch(a);
       const mp = positionFilter === 'All Positions' || a.position === positionFilter;
       return ms && mst && mp;
     });
-    const active   = list.filter(a => a.status === 'active').length;
+    const active   = list.filter(a => associateDisplayStatus(a) === 'Active').length;
     const atRisk   = list.filter(a => isAttendanceAlertEligible(a) && isAtRiskStanding(getEffectivePoints(callIns, a.id))).length;
     const html = `
       ${statsRowHtml([
         { value: list.length, label: 'Total Listed' },
-        { value: active,      label: 'Active' },
-        { value: list.length - active, label: 'Inactive / Leave' },
+        { value: active,      label: tab === 'archive' ? 'Active' : 'Active' },
+        { value: list.length - active, label: tab === 'archive' ? 'Archived' : 'On Leave' },
         { value: atRisk,      label: 'At-Risk (Written Warning+)' },
       ])}
       <h2 class="section-title">Associate Roster</h2>
@@ -384,7 +414,7 @@ export default function Associates() {
               '<td><strong>' + a.name + '</strong></td>' +
               '<td>' + (a.position || '\u2014') + '</td>' +
               '<td>' + (a.employeeId || '\u2014') + '</td>' +
-              '<td>' + badgeHtml(a.status === 'active' ? 'Active' : a.status === 'on_leave' ? 'On Leave' : 'Inactive', a.status === 'active' ? 'green' : 'gray') + '</td>' +
+              '<td>' + badgeHtml(associateDisplayStatus(a), associateDisplayStatus(a) === 'Active' ? 'green' : 'gray') + '</td>' +
               '<td>' + (a.hireDate || '\u2014') + '</td>' +
               '<td>' + (pointsApply ? badgeHtml(pts + ' pts', dc) : 'N/A') + '</td>' +
               '<td>' + (pointsApply ? disciplineLabel(pts) : 'Excluded') + '</td>' +
@@ -392,16 +422,13 @@ export default function Associates() {
           }).join('')}
         </tbody>
       </table>`;
-    openPrintWindow({ title: 'Associate Roster', subtitle: list.length + ' associates listed', html });
+    openPrintWindow({ title: tab === 'archive' ? 'Archived Associates' : 'Associate Roster', subtitle: list.length + ' associates listed', html });
   };
 
-  const filtered = associates
+  const filtered = (tab === 'archive' ? archived : roster)
     .filter(a => {
       const matchSearch = a.name?.toLowerCase().includes(search.toLowerCase());
-      const matchStatus = statusFilter === 'All Status' ||
-        (statusFilter === 'Active' && a.status === 'active') ||
-        (statusFilter === 'Inactive' && a.status === 'inactive') ||
-        (statusFilter === 'On Leave' && a.status === 'on_leave');
+      const matchStatus = tab === 'archive' ? archiveStatusMatch(a) : rosterStatusMatch(a);
       const matchPos = positionFilter === 'All Positions' || a.position === positionFilter;
       return matchSearch && matchStatus && matchPos;
     })
@@ -412,19 +439,64 @@ export default function Associates() {
     if (ok) deleteAssociate(id);
   };
 
+  const handleSaveAssociate = (existing, data) => {
+    if (existing) {
+      updateAssociate(existing.id, data);
+      if (didMoveToArchive(existing, { ...existing, ...data })) {
+        toast('Moved to Archive');
+        setTab('archive');
+      }
+    } else {
+      addAssociate(data);
+      if (isArchivedAssociate(data)) toast('Moved to Archive');
+    }
+  };
+
+  const handleReactivate = async (associate) => {
+    const ok = await confirmDialog({
+      title: `Reactivate ${associate.name}?`,
+      message: 'They will return to the active Team list. Their records stay saved.',
+      confirmText: 'Reactivate',
+    });
+    if (!ok) return;
+    updateAssociate(associate.id, reactivateAssociatePatch(associate));
+    toast(`${associate.name} is active again`, { type: 'success' });
+    setArchiveAssociate(null);
+    setTab('team');
+  };
+
   return (
     <div className="min-h-screen bg-background">
       <Header title="Associates" onAdd={() => setShowAddModal(true)} />
       <DesktopPageHeader title="Associates" onAdd={() => setShowAddModal(true)} addLabel="+ Add Associate" onPrint={handlePrintRoster} />
 
       <div className="desktop-page-content p-4 lg:p-0 space-y-3">
+        <div className="flex gap-2">
+          <button
+            onClick={() => setTab('team')}
+            className={`flex-1 py-2.5 rounded-xl text-sm font-semibold border ${
+              tab === 'team' ? 'bg-primary text-white border-primary' : 'bg-white text-gray-700 border-gray-200'
+            }`}
+          >
+            Team ({roster.length})
+          </button>
+          <button
+            onClick={() => setTab('archive')}
+            className={`flex-1 py-2.5 rounded-xl text-sm font-semibold border flex items-center justify-center gap-1.5 ${
+              tab === 'archive' ? 'bg-gray-800 text-white border-gray-800' : 'bg-white text-gray-700 border-gray-200'
+            }`}
+          >
+            <Archive size={14} /> Archived ({archived.length})
+          </button>
+        </div>
+
         {/* Search + Print Row */}
         <div className="flex gap-2">
           <div className="relative flex-1">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
               className="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm bg-white shadow-sm"
-              placeholder="Search associates..."
+              placeholder={tab === 'archive' ? 'Search archived associates...' : 'Search associates...'}
               value={search}
               onChange={e => setSearch(e.target.value)}
             />
@@ -441,10 +513,10 @@ export default function Associates() {
         <div className="flex gap-2">
           <select
             className="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white shadow-sm"
-            value={statusFilter}
-            onChange={e => setStatusFilter(e.target.value)}
+            value={tab === 'archive' ? archiveStatusFilter : statusFilter}
+            onChange={e => tab === 'archive' ? setArchiveStatusFilter(e.target.value) : setStatusFilter(e.target.value)}
           >
-            {STATUSES.map(s => <option key={s}>{s}</option>)}
+            {(tab === 'archive' ? ARCHIVE_STATUSES : STATUSES).map(s => <option key={s}>{s}</option>)}
           </select>
           <select
             className="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white shadow-sm"
@@ -461,7 +533,26 @@ export default function Associates() {
             <div className="w-20 h-20 bg-gray-100 rounded-2xl flex items-center justify-center mb-4">
               <Users size={36} className="text-gray-300" />
             </div>
-            {associates.length === 0 ? (
+            {tab === 'archive' ? (
+              <>
+                <h3 className="text-base font-semibold text-gray-700 mb-1">
+                  {archived.length === 0 ? 'Archive is empty' : 'No Results Found'}
+                </h3>
+                <p className="text-sm text-gray-400 mb-5">
+                  {archived.length === 0
+                    ? 'Inactive and terminated associates will show up here. Their records stay saved.'
+                    : 'Try adjusting your search or filter to find archived associates.'}
+                </p>
+                {archived.length > 0 && (
+                  <button
+                    onClick={() => { setSearch(''); setArchiveStatusFilter('All Archived'); setPositionFilter('All Positions'); }}
+                    className="flex items-center gap-2 bg-gray-100 text-gray-700 px-5 py-2.5 rounded-xl text-sm font-semibold"
+                  >
+                    Clear Filters
+                  </button>
+                )}
+              </>
+            ) : associates.length === 0 ? (
               <>
                 <h3 className="text-base font-semibold text-gray-700 mb-1">No Associates Yet</h3>
                 <p className="text-sm text-gray-400 mb-5">Add your first associate to start building your team roster.</p>
@@ -498,10 +589,11 @@ export default function Associates() {
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="font-semibold text-gray-800">{assoc.name}</h3>
                     <span className={`text-xs px-2 py-0.5 rounded-full font-medium flex-shrink-0 ${
-                      assoc.status === 'active' ? 'bg-green-50 text-green-700 border border-green-200' :
+                      associateDisplayStatus(assoc) === 'Active' ? 'bg-green-50 text-green-700 border border-green-200' :
+                      associateDisplayStatus(assoc) === 'On Leave' ? 'bg-amber-50 text-amber-800 border border-amber-200' :
                       'bg-gray-100 text-gray-500'
                     }`}>
-                      {assoc.status === 'active' ? 'Active' : assoc.status === 'on_leave' ? 'On Leave' : 'Inactive'}
+                      {associateDisplayStatus(assoc)}
                     </span>
                   </div>
                   <div className="flex items-center gap-2 mt-1 flex-wrap">
@@ -520,6 +612,9 @@ export default function Associates() {
                   <div className="mt-1.5">
                     <StarRating rating={assoc.starRating || 0} onRate={(r) => updateAssociate(assoc.id, { starRating: r })} />
                   </div>
+                  {tab === 'archive' && associateLeaveDate(assoc) && (
+                    <p className="text-[10px] text-gray-500 mt-1">Last day {associateLeaveDate(assoc)}</p>
+                  )}
                   {assoc.createdBy?.name && (
                     <p className="flex items-center gap-1 text-[10px] text-blue-500 mt-1">
                       <User size={9} /> Added by {assoc.createdBy.name}
@@ -552,7 +647,7 @@ export default function Associates() {
               {/* Actions */}
               <div className="flex gap-2 mt-2">
                 <button
-                  onClick={() => setViewAssociate(assoc)}
+                  onClick={() => tab === 'archive' ? setArchiveAssociate(assoc) : setViewAssociate(assoc)}
                   className="flex items-center gap-1.5 px-3 py-2 border border-gray-200 rounded-xl text-xs font-medium text-gray-700 flex-1 justify-center"
                 >
                   <Eye size={14} /> View
@@ -563,18 +658,31 @@ export default function Associates() {
                 >
                   <FileText size={14} /> Work File
                 </button>
-                <button
-                  onClick={() => setEditAssociate(assoc)}
-                  className="flex items-center gap-1.5 px-3 py-2 border border-gray-200 rounded-xl text-xs font-medium text-gray-700 flex-1 justify-center"
-                >
-                  <Pencil size={14} /> Edit
-                </button>
-                <button
-                  onClick={() => handleDelete(assoc.id)}
-                  className="flex items-center gap-1.5 px-3 py-2 bg-primary text-white rounded-xl text-xs font-medium justify-center"
-                >
-                  <Trash2 size={14} />
-                </button>
+                {tab === 'archive' ? (
+                  canReactivate && (
+                    <button
+                      onClick={() => handleReactivate(assoc)}
+                      className="flex items-center gap-1.5 px-3 py-2 bg-primary text-white rounded-xl text-xs font-medium flex-1 justify-center"
+                    >
+                      <RotateCcw size={14} /> Reactivate
+                    </button>
+                  )
+                ) : (
+                  <>
+                    <button
+                      onClick={() => setEditAssociate(assoc)}
+                      className="flex items-center gap-1.5 px-3 py-2 border border-gray-200 rounded-xl text-xs font-medium text-gray-700 flex-1 justify-center"
+                    >
+                      <Pencil size={14} /> Edit
+                    </button>
+                    <button
+                      onClick={() => handleDelete(assoc.id)}
+                      className="flex items-center gap-1.5 px-3 py-2 bg-primary text-white rounded-xl text-xs font-medium justify-center"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           ))}
@@ -588,20 +696,29 @@ export default function Associates() {
       {showAddModal && (
         <AssociateModal
           onClose={() => setShowAddModal(false)}
-          onSave={(data) => addAssociate(data)}
+          onSave={(data) => handleSaveAssociate(null, data)}
         />
       )}
       {editAssociate && (
         <AssociateModal
           associate={editAssociate}
           onClose={() => setEditAssociate(null)}
-          onSave={(data) => updateAssociate(editAssociate.id, data)}
+          onSave={(data) => handleSaveAssociate(editAssociate, data)}
         />
       )}
       {viewAssociate && (
         <ViewAssociateModal
           associate={viewAssociate}
           onClose={() => setViewAssociate(null)}
+        />
+      )}
+      {archiveAssociate && (
+        <ArchivedAssociateRecord
+          associate={archiveAssociate}
+          canReactivate={canReactivate}
+          onClose={() => setArchiveAssociate(null)}
+          onOpenWorkFile={() => setWorkFileAssociate(archiveAssociate)}
+          onReactivate={() => handleReactivate(archiveAssociate)}
         />
       )}
       {workFileAssociate && (

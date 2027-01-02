@@ -22,6 +22,7 @@ import {
 } from '../lib/attendancePoints';
 import { todayLocalDate, currentLocalMonth } from '../lib/localDate';
 import { liveItems, liveCallIns } from '../lib/softDelete';
+import { associateDisplayStatus, filterRecordsByArchive, rosterAssociates } from '../lib/associateArchive';
 
 // ── Color map matching CalendarPage ──────────────────────────────────────────
 const TYPE_COLORS = {
@@ -192,7 +193,8 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const { associates: allAssociates, callIns: allCallIns, teamEvents, teamNotes: allTeamNotes, myEvents, dbReady, dbMode, user } = useAppStore();
   const associates = liveItems(allAssociates);
-  const callIns = liveCallIns(allCallIns, allAssociates);
+  const roster = rosterAssociates(associates);
+  const callIns = filterRecordsByArchive(liveCallIns(allCallIns, allAssociates), associates, false);
   const teamNotes = liveItems(allTeamNotes);
 
   const [selectedEvent, setSelectedEvent] = useState(null);
@@ -202,7 +204,7 @@ export default function Dashboard() {
   const currentMonth = currentLocalMonth();
   const firstName = user?.name?.split(' ')[0] || user?.email?.split('@')[0] || 'Manager';
 
-  const activeAssociates = associates.filter(a => a.status === 'active').length;
+  const activeAssociates = roster.filter(a => associateDisplayStatus(a) === 'Active').length;
   const callInsThisMonth = callIns.filter(c => c.date?.startsWith(currentMonth)).length;
 
   const allEvents = [...teamEvents, ...myEvents];
@@ -210,7 +212,7 @@ export default function Dashboard() {
     .filter(e => e.date === today)
     .sort((a, b) => (a.time || '').localeCompare(b.time || ''));
   const pinnedNotes = teamNotes.filter(n => n.pinned).length;
-  const totalAssociates = associates.length;
+  const totalAssociates = roster.length;
 
   const recentCallIns = [...callIns].sort((a, b) =>
     new Date(b.createdAt) - new Date(a.createdAt)
@@ -222,7 +224,7 @@ export default function Dashboard() {
     const map = {};
     callIns.filter(c => c.date?.startsWith(currentMonth)).forEach(c => {
       if (!c.associateName) return;
-      const assoc = associates.find(a => a.id === c.associateId);
+      const assoc = roster.find(a => a.id === c.associateId);
       if (assoc && !isAttendancePointsSubject(assoc)) return;
       if (!map[c.associateName]) map[c.associateName] = { name: c.associateName, count: 0, pts: 0 };
       map[c.associateName].count++;
@@ -233,13 +235,13 @@ export default function Dashboard() {
 
   // At-risk = Written Warning (3+) using shared standing.
   // Coaching / Verbal Warning (1–2) stays visible as a lighter warning.
-  const atRisk = associates.filter(a =>
+  const atRisk = roster.filter(a =>
     isAttendanceAlertEligible(a) && isAtRiskStanding(getEffectivePoints(callIns, a.id))
   );
-  const coaching = associates.filter(a =>
+  const coaching = roster.filter(a =>
     isAttendanceAlertEligible(a) && isCoachingStanding(getEffectivePoints(callIns, a.id))
   );
-  const abandonment = associates.filter(a =>
+  const abandonment = roster.filter(a =>
     isAttendanceAlertEligible(a) && getAssociateStanding(callIns, a.id).possibleJobAbandonment
   );
 
@@ -450,7 +452,7 @@ export default function Dashboard() {
                         'bg-yellow-100 text-yellow-700'
                       }`}>{getCallInDisplayLabel(callIn) || callIn.type}</span>
                       {(() => {
-                        const assoc = associates.find(a => a.id === callIn.associateId);
+                        const assoc = roster.find(a => a.id === callIn.associateId);
                         if (assoc && !isAttendancePointsSubject(assoc)) {
                           return <span className="text-[10px] text-gray-400">Associates only</span>;
                         }
