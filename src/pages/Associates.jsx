@@ -15,6 +15,9 @@ import {
   isAtRiskStanding,
   isCoachingStanding,
   isAttendanceAlertEligible,
+  isAttendancePointsSubject,
+  getAssociateStanding,
+  JOB_ABANDONMENT_FLAG,
 } from '../lib/attendancePoints';
 import { openPrintWindow, statsRowHtml, badgeHtml, disciplineColor, disciplineLabel } from '../lib/printReport';
 import { toast, confirmDialog } from '../lib/uiDialog';
@@ -187,8 +190,10 @@ function AssociateModal({ associate, onClose, onSave }) {
 
 function ViewAssociateModal({ associate, onClose }) {
   const { callIns } = useAppStore();
-  const pts  = getEffectivePoints(callIns, associate.id);
-  const incidents = getWindowCallIns(callIns, associate.id);
+  const pointsApply = isAttendancePointsSubject(associate);
+  const standingInfo = getAssociateStanding(callIns, associate.id);
+  const pts  = pointsApply ? standingInfo.points : 0;
+  const incidents = pointsApply ? getWindowCallIns(callIns, associate.id) : [];
   const standing = getDisciplineLevel(pts);
 
   return (
@@ -220,22 +225,39 @@ function ViewAssociateModal({ associate, onClose }) {
           </div>
 
           {/* Attendance Points Panel */}
+          {!pointsApply ? (
+            <div className="rounded-xl p-3 border border-gray-200 bg-gray-50">
+              <p className="text-xs font-bold text-gray-700 flex items-center gap-1.5">
+                <Shield size={13} /> Attendance points
+              </p>
+              <p className="text-[11px] text-gray-500 mt-1">
+                Attendance points apply to associates only. Managers, shift leads, and PIC-level staff are excluded.
+              </p>
+            </div>
+          ) : (
           <div className={`rounded-xl p-3 border ${pointsColor(pts)}`}>
             <div className="flex items-center justify-between mb-2">
               <p className="text-xs font-bold flex items-center gap-1.5">
-                <Shield size={13} /> 6-Month Attendance Points
+                <Shield size={13} /> Attendance standing
               </p>
               <span className="text-lg font-bold">{pointsEmoji(pts)} {pts} pt{pts !== 1 ? 's' : ''}</span>
             </div>
-            {/* Progress bar */}
             <div className="w-full bg-white/60 rounded-full h-2 mb-2">
-              <div className={`h-2 rounded-full ${pts <= 2 ? 'bg-green-500' : pts <= 4 ? 'bg-yellow-400' : 'bg-red-500'}`}
-                style={{ width: `${Math.min(100, (pts / 8) * 100)}%` }} />
+              <div className={`h-2 rounded-full ${pts <= 0 ? 'bg-green-500' : pts <= 2 ? 'bg-blue-500' : pts <= 3 ? 'bg-yellow-400' : 'bg-red-500'}`}
+                style={{ width: `${Math.min(100, (pts / 5) * 100)}%` }} />
             </div>
             <p className="text-[11px] opacity-80">
-              {pts === 0 ? 'No incidents in the last 6 months — great attendance!' :
-               `${incidents.length} incident${incidents.length !== 1 ? 's' : ''} — ${standing.label}: ${standing.action}`}
+              {pts === 0 ? 'No occurrences in the current 6-month period — great attendance!' :
+               `${standingInfo.occurrenceCount} occurrence${standingInfo.occurrenceCount !== 1 ? 's' : ''} — ${standing.label}: ${standing.action}`}
             </p>
+            {standingInfo.streak?.label && (
+              <p className="text-[11px] opacity-80 mt-1">{standingInfo.streak.label}</p>
+            )}
+            {standingInfo.possibleJobAbandonment && (
+              <div className="mt-2 flex items-center gap-1.5 text-[11px] font-semibold">
+                <AlertTriangle size={12} /> {JOB_ABANDONMENT_FLAG}
+              </div>
+            )}
             {isAtRiskStanding(pts) && (
               <div className="mt-2 flex items-center gap-1.5 text-[11px] font-semibold">
                 <AlertTriangle size={12} /> At risk — {standing.label}. Review Work File
@@ -243,15 +265,16 @@ function ViewAssociateModal({ associate, onClose }) {
             )}
             {isCoachingStanding(pts) && (
               <div className="mt-2 flex items-center gap-1.5 text-[11px] font-semibold">
-                Coaching — schedule a conversation
+                {standing.label} — schedule a conversation
               </div>
             )}
           </div>
+          )}
 
           {/* Recent incidents list */}
           {incidents.length > 0 && (
             <div className="space-y-1.5">
-              <p className="text-xs font-bold text-gray-500 uppercase tracking-wide">Recent Incidents (180 days)</p>
+              <p className="text-xs font-bold text-gray-500 uppercase tracking-wide">Records in the current 6-month period</p>
               {incidents.slice(0, 5).map(c => {
                 const incidentPts = getCallInPoints(c);
                 return (
@@ -344,7 +367,7 @@ export default function Associates() {
         { value: list.length, label: 'Total Listed' },
         { value: active,      label: 'Active' },
         { value: list.length - active, label: 'Inactive / Leave' },
-        { value: atRisk,      label: 'At-Risk (4+ pts)' },
+        { value: atRisk,      label: 'At-Risk (Written Warning+)' },
       ])}
       <h2 class="section-title">Associate Roster</h2>
       <table>
@@ -354,7 +377,8 @@ export default function Associates() {
         </tr></thead>
         <tbody>
           ${list.map(a => {
-            const pts = getEffectivePoints(callIns, a.id) || 0;
+            const pointsApply = isAttendancePointsSubject(a);
+            const pts = pointsApply ? (getEffectivePoints(callIns, a.id) || 0) : 0;
             const dc  = disciplineColor(pts);
             return '<tr>' +
               '<td><strong>' + a.name + '</strong></td>' +
@@ -362,8 +386,8 @@ export default function Associates() {
               '<td>' + (a.employeeId || '\u2014') + '</td>' +
               '<td>' + badgeHtml(a.status === 'active' ? 'Active' : a.status === 'on_leave' ? 'On Leave' : 'Inactive', a.status === 'active' ? 'green' : 'gray') + '</td>' +
               '<td>' + (a.hireDate || '\u2014') + '</td>' +
-              '<td>' + badgeHtml(pts + ' pts', dc) + '</td>' +
-              '<td>' + disciplineLabel(pts) + '</td>' +
+              '<td>' + (pointsApply ? badgeHtml(pts + ' pts', dc) : 'N/A') + '</td>' +
+              '<td>' + (pointsApply ? disciplineLabel(pts) : 'Excluded') + '</td>' +
             '</tr>';
           }).join('')}
         </tbody>
@@ -503,16 +527,22 @@ export default function Associates() {
                   )}
                   {/* 6-month attendance points badge */}
                   {(() => {
-                    const pts = getEffectivePoints(callIns, assoc.id);
-                    const cnt = getWindowCallIns(callIns, assoc.id).length;
-                    if (cnt === 0) return null;
+                    if (!isAttendancePointsSubject(assoc)) {
+                      return (
+                        <p className="text-[10px] text-gray-400 mt-1">Attendance points: associates only</p>
+                      );
+                    }
+                    const standingInfo = getAssociateStanding(callIns, assoc.id);
+                    const pts = standingInfo.points;
+                    const cnt = standingInfo.occurrenceCount;
+                    if (cnt === 0 && !standingInfo.possibleJobAbandonment) return null;
                     const standing = getDisciplineLevel(pts);
                     const atRisk = isAttendanceAlertEligible(assoc) && isAtRiskStanding(pts);
-                    const coaching = isAttendanceAlertEligible(assoc) && isCoachingStanding(pts);
                     return (
                       <p className={`flex items-center gap-1 text-[10px] font-bold mt-1 px-1.5 py-0.5 rounded-full border w-fit ${pointsColor(pts)}`}>
-                        <Shield size={9} /> {pointsEmoji(pts)} {pts} pt{pts !== 1 ? 's' : ''} · {standing.label} · {cnt} incident{cnt !== 1 ? 's' : ''} (180 days)
+                        <Shield size={9} /> {pointsEmoji(pts)} {pts} pt{pts !== 1 ? 's' : ''} · {standing.label} · {cnt} occurrence{cnt !== 1 ? 's' : ''}
                         {atRisk ? ' · At risk' : ''}
+                        {standingInfo.possibleJobAbandonment ? ` · ${JOB_ABANDONMENT_FLAG}` : ''}
                       </p>
                     );
                   })()}

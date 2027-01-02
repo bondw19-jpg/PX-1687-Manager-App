@@ -78,3 +78,31 @@ export function dateMatchesMonthYear(dateStr, monthIndex1to12, year) {
   if (!d) return false;
   return d.getMonth() + 1 === Number(monthIndex1to12) && d.getFullYear() === Number(year);
 }
+
+/**
+ * Add calendar months on the local calendar. Month-end dates clamp
+ * (Jan 31 + 1 month → Feb 28/29) so a 6-month attendance clock stays
+ * on a real local day.
+ */
+export function addCalendarMonths(value, months) {
+  const d = parseLocalDate(value);
+  if (!d) return null;
+  const year = d.getFullYear();
+  const month = d.getMonth();
+  const day = d.getDate();
+  const target = new Date(year, month + Number(months), 1);
+  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+  target.setDate(Math.min(day, lastDay));
+  return target;
+}
+
+/**
+ * True when `later` is strictly after `from` plus `months` calendar months.
+ * The anniversary date itself is still inside the period.
+ */
+export function isAfterCalendarMonths(from, later, months = 6) {
+  const expiry = addCalendarMonths(from, months);
+  const end = parseLocalDate(later);
+  if (!expiry || !end) return false;
+  return localDaysBetween(expiry, end) > 0;
+}

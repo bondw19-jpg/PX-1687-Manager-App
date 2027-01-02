@@ -24,8 +24,10 @@ import {
   getCallInDisplayLabel,
   TARDY_GRACE_NOTE,
   PROTECTED_ZERO_POINT_LINE,
-  RECOVERY_120_LINE,
   POINTS_EXPIRE_LINE,
+  WORKDAY_REMINDER,
+  EXCUSED_NO_LOG_NOTE,
+  getDisciplineLevel,
 } from './attendancePoints.js';
 import { parseLocalDate } from './localDate.js';
 
@@ -358,20 +360,17 @@ export function badgeHtml(text, color = 'gray') {
 
 /** Discipline badge color from points */
 export function disciplineColor(pts) {
-  if (pts < 2) return 'green';
-  if (pts < 4) return 'blue';
-  if (pts < 6) return 'yellow';
-  if (pts < 8) return 'orange';
+  if (pts <= 0) return 'green';
+  if (pts === 1) return 'blue';
+  if (pts === 2) return 'blue';
+  if (pts === 3) return 'yellow';
+  if (pts === 4) return 'orange';
   return 'red';
 }
 
 /** Discipline label from points */
 export function disciplineLabel(pts) {
-  if (pts < 2) return 'Good Standing';
-  if (pts < 4) return 'Coaching';
-  if (pts < 6) return 'First Written Warning';
-  if (pts < 8) return 'Final Written Warning';
-  return 'Termination Eligible';
+  return getDisciplineLevel(pts).label;
 }
 
 /**
@@ -384,7 +383,7 @@ export function disciplineLabel(pts) {
  * Includes:
  *  - Associate info header
  *  - Current standing card (effective points, discipline level)
- *  - Clean-streak & recovery status
+ *  - Clean-streak and 6-month reset date
  *  - Full incident log (6-month window, sorted newest first)
  *  - Complete discipline scale explanation
  *  - Acknowledgment / signature block
@@ -415,11 +414,13 @@ export function printAssociateAttendanceReport(associate, allCallIns) {
   }
 
   function disciplineColorCss(pts) {
-    if (pts < 2) return { bg: '#f0fff4', border: '#86efac', text: '#15803d', label: '✅ Good Standing' };
-    if (pts < 4) return { bg: '#eff6ff', border: '#93c5fd', text: '#1d4ed8', label: '💬 Coaching' };
-    if (pts < 6) return { bg: '#fefce8', border: '#fde047', text: '#854d0e', label: '📋 First Written Warning' };
-    if (pts < 8) return { bg: '#fff7ed', border: '#fdba74', text: '#c2410c', label: '⚠️ Final Written Warning' };
-    return       { bg: '#fff1f2', border: '#fca5a5', text: '#b91c1c', label: '🔴 Termination Eligible' };
+    const d = getDisciplineLevel(pts);
+    if (pts <= 0) return { bg: '#f0fff4', border: '#86efac', text: '#15803d', label: `${d.emoji} ${d.label}` };
+    if (pts === 1) return { bg: '#eff6ff', border: '#93c5fd', text: '#1d4ed8', label: `${d.emoji} ${d.label}` };
+    if (pts === 2) return { bg: '#f0f9ff', border: '#7dd3fc', text: '#0369a1', label: `${d.emoji} ${d.label}` };
+    if (pts === 3) return { bg: '#fefce8', border: '#fde047', text: '#854d0e', label: `${d.emoji} ${d.label}` };
+    if (pts === 4) return { bg: '#fff7ed', border: '#fdba74', text: '#c2410c', label: `${d.emoji} ${d.label}` };
+    return { bg: '#fff1f2', border: '#fca5a5', text: '#b91c1c', label: `${d.emoji} ${d.label}` };
   }
 
   // ── filter & compute ──────────────────────────────────────────────────────
@@ -434,8 +435,6 @@ export function printAssociateAttendanceReport(associate, allCallIns) {
   const recent90 = getWindowCallIns(allCallIns, associate.id);
   const rawPts = getRawWindowPoints(allCallIns, associate.id);
   const streak = getCleanStreak(allCallIns, associate.id);
-  const recovery = streak.recovery;
-  const cleanDays = streak.days;
   const streakLabel = streak.label;
   const effectivePts = getEffectivePoints(allCallIns, associate.id);
   const dc = disciplineColorCss(effectivePts);
@@ -444,7 +443,7 @@ export function printAssociateAttendanceReport(associate, allCallIns) {
   const printDate = today.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
 
   const incidentRows = recent90.length === 0
-    ? '<tr><td colspan="5" style="text-align:center;color:#888;padding:16px">No incidents in the past 6 months ✅</td></tr>'
+    ? '<tr><td colspan="5" style="text-align:center;color:#888;padding:16px">No occurrences in the current 6-month period ✅</td></tr>'
     : recent90.map(c => {
         const pts = getPoints(c);
         const isZero = pts === 0;
@@ -466,7 +465,7 @@ export function printAssociateAttendanceReport(associate, allCallIns) {
   const recentIds = new Set(recent90.map(c => c.id));
   const allRows = incidents.filter(c => !recentIds.has(c.id));
   const expiredSection = allRows.length > 0 ? `
-    <h2 class="section-title" style="color:#999;border-color:#ddd">Expired Records (older than 6 months — 0 pts)</h2>
+    <h2 class="section-title" style="color:#999;border-color:#ddd">Records outside the current 6-month period</h2>
     <table>
       <thead><tr>
         <th>Date</th><th>Category</th><th>Type</th><th style="width:60px">Original Pts</th>
@@ -504,12 +503,12 @@ export function printAssociateAttendanceReport(associate, allCallIns) {
     <div style="border:2px solid ${dc.border};background:${dc.bg};border-radius:10px;padding:14px 18px;margin-bottom:16px">
       <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
         <div>
-          <div style="font-size:11px;font-weight:bold;color:#555;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px">Current Standing — 6-Month Rolling Window</div>
+          <div style="font-size:11px;font-weight:bold;color:#555;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px">Current Standing — 6 months from last occurrence</div>
           <div style="font-size:22px;font-weight:bold;color:${dc.text}">${dc.label}</div>
         </div>
         <div style="text-align:right">
           <div style="font-size:28px;font-weight:bold;color:${dc.text}">${effectivePts} <span style="font-size:14px">pts</span></div>
-          ${recovery > 0 ? `<div style="font-size:11px;color:#15803d;font-weight:bold">Raw ${rawPts} pts − ${recovery} recovery = ${effectivePts} pts</div>` : ''}
+          <div style="font-size:11px;color:#555">${rawPts} occurrence${rawPts !== 1 ? 's' : ''} in the current period</div>
         </div>
       </div>
       <div style="margin-top:10px;padding-top:10px;border-top:1px solid ${dc.border};font-size:11px;color:${dc.text}">
@@ -518,19 +517,20 @@ export function printAssociateAttendanceReport(associate, allCallIns) {
     </div>
 
     <!-- Required action box (only if discipline > Good Standing) -->
-    ${effectivePts >= 2 ? `
+    ${effectivePts >= 1 ? `
     <div style="border:1.5px solid #fca5a5;background:#fff7f7;border-radius:8px;padding:10px 14px;margin-bottom:16px;font-size:11px">
       <div style="font-weight:bold;color:#b91c1c;margin-bottom:4px">⚠️ Required Action</div>
       <div style="color:#374151">
-        ${effectivePts >= 8 ? 'Associate is <strong>eligible for termination</strong> per PX attendance policy. Contact HR immediately.' :
-          effectivePts >= 6 ? 'A <strong>Final Written Warning</strong> must be issued and documented.' :
-          effectivePts >= 4 ? 'A <strong>First Written Warning</strong> must be issued and documented.' :
+        ${effectivePts >= 5 ? 'Standing is <strong>Discharge</strong> per the attendance policy. Contact HR immediately.' :
+          effectivePts >= 4 ? 'A <strong>Final Warning</strong> must be issued and documented.' :
+          effectivePts >= 3 ? 'A <strong>Written Warning</strong> must be issued and documented.' :
+          effectivePts >= 2 ? 'A <strong>Verbal Warning</strong> must be issued and documented.' :
           'Schedule a <strong>coaching conversation</strong> and document it in the work file.'}
       </div>
     </div>` : ''}
 
     <!-- 6-month incident log -->
-    <h2 class="section-title">Attendance Incidents — Past 6 Months (${recent90.length} record${recent90.length !== 1 ? 's' : ''})</h2>
+    <h2 class="section-title">Attendance Records — Current 6-Month Period (${recent90.length} record${recent90.length !== 1 ? 's' : ''})</h2>
     <table>
       <thead><tr>
         <th style="width:90px">Date</th>
@@ -549,31 +549,27 @@ export function printAssociateAttendanceReport(associate, allCallIns) {
     <table>
       <thead><tr><th>Points</th><th>Standing</th><th>Action Required</th></tr></thead>
       <tbody>
-        <tr><td>0 – 1.9</td><td>✅ Good Standing</td><td>No action required</td></tr>
-        <tr><td>2 – 3.9</td><td>💬 Coaching</td><td>Verbal coaching conversation with manager</td></tr>
-        <tr><td>4 – 5.9</td><td>📋 First Written Warning</td><td>Written warning issued and signed</td></tr>
-        <tr><td>6 – 7.9</td><td>⚠️ Final Written Warning</td><td>Final written warning issued and signed</td></tr>
-        <tr><td>8+</td><td>🔴 Termination Eligible</td><td>Eligible for termination per PX policy</td></tr>
+        <tr><td>0</td><td>✅ Good Standing</td><td>No action required</td></tr>
+        <tr><td>1</td><td>💬 Coaching</td><td>Coaching conversation with manager</td></tr>
+        <tr><td>2</td><td>🗣️ Verbal Warning</td><td>Verbal warning issued and documented</td></tr>
+        <tr><td>3</td><td>📋 Written Warning</td><td>Written warning issued and signed</td></tr>
+        <tr><td>4</td><td>⚠️ Final Warning</td><td>Final warning issued and signed</td></tr>
+        <tr><td>5</td><td>🔴 Discharge</td><td>Discharge per attendance policy</td></tr>
       </tbody>
     </table>
 
     <div class="legend">
-      <div class="legend-title">Point Values by Incident Type</div>
+      <div class="legend-title">How attendance works</div>
       <div class="legend-grid">
-        <div class="legend-item">⏰ Tardiness Minor (6–30 min): <strong>0.5 pt</strong></div>
+        <div class="legend-item">1 point = 1 occurrence (unexcused absence or tardy)</div>
         <div class="legend-item" style="grid-column:1/-1;color:#9a3412">${TARDY_GRACE_NOTE}</div>
-        <div class="legend-item">⏰ Tardiness Moderate (31–60 min): <strong>1.0 pt</strong></div>
-        <div class="legend-item">⏰ Tardiness Severe (60+ min): <strong>1.5 pts</strong></div>
-        <div class="legend-item">🚪 Early Departure (with notice): <strong>1.0 pt</strong></div>
-        <div class="legend-item">🚪 Early Departure (no notice): <strong>2.0 pts</strong></div>
-        <div class="legend-item">🚫 Called-in absence: <strong>1.0 pt</strong></div>
-        <div class="legend-item">🚫 Unexcused Absence: <strong>2.0 pts</strong></div>
-        <div class="legend-item">🚫 No-Show (no contact): <strong>3.0 pts</strong></div>
+        <div class="legend-item">Absence: not pre-approved, more than 2 hours late, or missed 2+ hours of the shift</div>
+        <div class="legend-item">No call, no show: at least Written Warning / Final Warning / Discharge on the 1st / 2nd / 3rd</div>
+        <div class="legend-item">Left early - manager approved: 0 points. Leaving without approval or walking out: at least Final Warning</div>
         <div class="legend-item" style="grid-column:1/-1">🛡️ ${PROTECTED_ZERO_POINT_LINE}</div>
-        <div class="legend-item">🏥 Emergency (with documentation): <strong>0 pts</strong></div>
-        <div class="legend-item">♻️ 60-day clean streak: <strong>−0.5 pt recovery</strong></div>
-        <div class="legend-item" style="grid-column:1/-1">♻️ ${RECOVERY_120_LINE}</div>
+        <div class="legend-item" style="grid-column:1/-1">${EXCUSED_NO_LOG_NOTE}</div>
         <div class="legend-item" style="grid-column:1/-1;color:#888">${POINTS_EXPIRE_LINE}</div>
+        <div class="legend-item" style="grid-column:1/-1"><strong>${WORKDAY_REMINDER}</strong></div>
       </div>
     </div>
 
@@ -583,9 +579,11 @@ export function printAssociateAttendanceReport(associate, allCallIns) {
         Associate Acknowledgment
       </div>
       <p style="font-size:11px;color:#555;margin-bottom:18px">
-        I acknowledge that I have reviewed my attendance record for the past 6 months and understand my current standing
-        under the Panda Express Attendance Point System. I understand the point values shown above, including that a
-        called-in absence is recorded, the progressive discipline scale, and the recovery for incident-free periods.
+        I acknowledge that I have reviewed my attendance record and understand my current standing
+        under the Panda Express Attendance and Punctuality policy. I understand that unauthorized absences
+        and tardies are counted as occurrences, that no call/no show and leaving without approval can move
+        standing to a higher level, that excused time listed in the policy is not counted, and that
+        occurrences reset after 6 months with no new occurrence.
       </p>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px">
         <div>
@@ -606,7 +604,7 @@ export function printAssociateAttendanceReport(associate, allCallIns) {
 
   openPrintWindow({
     title: `Attendance Review — ${associate.name || 'Associate'}`,
-    subtitle: `Printed ${printDate} · 6-Month Rolling Window`,
+    subtitle: `Printed ${printDate} · 6 months from last occurrence`,
     html,
   });
 }

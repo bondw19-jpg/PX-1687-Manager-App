@@ -11,7 +11,7 @@ const KEY_LEGEND = [
   { key: 'C', desc: 'Incomplete uniform' },
   { key: 'D', desc: 'Personal hygiene standard' },
   { key: 'E', desc: 'Policy violation' },
-  { key: 'F', desc: 'Recurring tardiness' },
+  { key: 'F', desc: 'Tardiness' },
   { key: 'G', desc: 'Counseling session' },
   { key: 'H', desc: 'Cash handling issue' },
   { key: 'I', desc: 'Workplace injury' },

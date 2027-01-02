@@ -48,3 +48,13 @@ describe('local date parsing', () => {
     expect(dateMatchesMonthYear('2025-03-15', 3, 2026)).toBe(false);
   });
 });
+
+describe('calendar month math', () => {
+  it('adds months on the local calendar and clamps month-end', async () => {
+    const { addCalendarMonths, isAfterCalendarMonths, formatLocalDate } = await import('./localDate.js');
+    expect(formatLocalDate(addCalendarMonths('2026-07-15', 6))).toBe('2027-01-15');
+    expect(formatLocalDate(addCalendarMonths('2026-08-31', 6))).toBe('2027-02-28');
+    expect(isAfterCalendarMonths('2026-07-01', '2027-01-01', 6)).toBe(false);
+    expect(isAfterCalendarMonths('2026-07-01', '2027-01-02', 6)).toBe(true);
+  });
+});
