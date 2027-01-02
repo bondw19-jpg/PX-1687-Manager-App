@@ -565,7 +565,7 @@ export function printAssociateAttendanceReport(associate, allCallIns) {
         <div class="legend-item" style="grid-column:1/-1;color:#9a3412">${TARDY_GRACE_NOTE}</div>
         <div class="legend-item">Absence: not pre-approved, more than 2 hours late, or missed 2+ hours of the shift</div>
         <div class="legend-item">No call, no show: at least Written Warning / Final Warning / Discharge on the 1st / 2nd / 3rd</div>
-        <div class="legend-item">Leaving early without approval or walking out: at least Final Warning</div>
+        <div class="legend-item">Left early - manager approved: 0 points. Leaving without approval or walking out: at least Final Warning</div>
         <div class="legend-item" style="grid-column:1/-1">🛡️ ${PROTECTED_ZERO_POINT_LINE}</div>
         <div class="legend-item" style="grid-column:1/-1">${EXCUSED_NO_LOG_NOTE}</div>
         <div class="legend-item" style="grid-column:1/-1;color:#888">${POINTS_EXPIRE_LINE}</div>

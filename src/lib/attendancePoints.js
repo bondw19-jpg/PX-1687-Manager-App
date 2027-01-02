@@ -60,7 +60,8 @@ export const SUBTYPE_POINTS = {
   tardy_moderate: 1,
   tardy_severe: 1,
   tardy_over_two_hours: 1,
-  early_partial: 1,
+  early_partial: 0,
+  early_departure_notice: 0,
   early_approved: 0,
   early_walkout: 1,
   absence_called_in: 1,
@@ -92,8 +93,9 @@ export const SUBTYPE_DISPLAY_LABELS = {
   tardy_moderate: 'Tardy (legacy moderate, 31–60 min)',
   tardy_severe: 'Tardy (legacy severe, 60+ min)',
   tardy_over_two_hours: 'More than 2 hours late (absence)',
-  early_partial: 'Left early (with notice)',
-  early_approved: 'Approved early departure',
+  early_partial: 'Left early - manager approved (0)',
+  early_departure_notice: 'Left early - manager approved (0)',
+  early_approved: 'Left early - manager approved (0)',
   early_walkout: 'Left early / walked out (without approval)',
   absence_called_in: 'Called-in unexcused absence',
   absence_excused: 'Called-in absence',
@@ -154,10 +156,16 @@ const ABSENCE_SUBTYPES = new Set([
   'absence_excused',
   'absence_unexcused',
   'tardy_over_two_hours',
+]);
+const APPROVED_EARLY_SUBTYPES = new Set([
   'early_partial',
+  'early_departure_notice',
+  'early_approved',
 ]);
 const EXCUSED_SUBTYPES = new Set([
   'early_approved',
+  'early_partial',
+  'early_departure_notice',
   'protected_fmla',
   'protected_jury',
   'protected_military',
@@ -183,14 +191,20 @@ const MANAGER_POSITION_RE =
  * Classify a call-in under the new occurrence rules.
  * Stored points on the document are ignored.
  *
- * Ambiguous legacy defaults (flagged for Bond):
- *   - early departure WITH notice → +1 absence (notice alone is not approval)
- *   - emergency with documentation → 0 (legacy records were logged as excused)
- *   - bereavement → 0 (legacy protected; not named on the official excused list)
- *   - Illness Policy send-home → 0 (Handbook lists Illness Policy as excused)
+ * Bond 2027-01-02:
+ *   - early departure WITH notice / manager approved → 0
+ *   - emergency with documentation → 0
+ *   - bereavement → 0
+ *   - Illness Policy send-home → 0
  */
 export function classifyCallIn(callIn) {
   if (!callIn) {
+    return { kind: OCCURRENCE.EXCUSED, points: 0, countsAsOccurrence: false, ncns: false, walkoff: false, excused: true };
+  }
+
+  // Manager-approved early departure wins over a stored occurrenceType from
+  // the first Hub draft, so old with-notice records stay at 0 in memory.
+  if (APPROVED_EARLY_SUBTYPES.has(callIn.subtypeId || '')) {
     return { kind: OCCURRENCE.EXCUSED, points: 0, countsAsOccurrence: false, ncns: false, walkoff: false, excused: true };
   }
 

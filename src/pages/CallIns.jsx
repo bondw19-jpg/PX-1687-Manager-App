@@ -81,8 +81,7 @@ export const PX_ATTENDANCE_POLICY = {
       color: 'bg-yellow-500 text-white',
       badge: 'bg-yellow-100 text-yellow-700',
       subtypes: [
-        { id: 'early_approved', label: 'Approved early departure', points: 0, occurrenceType: 'excused' },
-        { id: 'early_partial',  label: 'Left early (with notice, not approved)', points: 1, occurrenceType: 'absence' },
+        { id: 'early_partial',  label: 'Left early - manager approved (0)', points: 0, occurrenceType: 'excused' },
         { id: 'early_walkout',  label: 'Left without approval / walked out', points: 1, occurrenceType: 'walkoff' },
       ],
     },
@@ -140,6 +139,8 @@ const LEGACY_SUBTYPES = {
   tardy_moderate: { id: 'tardy_moderate', label: 'Tardy (legacy moderate, 31–60 min)', points: 1, occurrenceType: 'tardy', categoryId: 'tardiness' },
   tardy_severe: { id: 'tardy_severe', label: 'Tardy (legacy severe, 60+ min)', points: 1, occurrenceType: 'tardy', categoryId: 'tardiness' },
   absence_excused: { id: 'absence_excused', label: 'Called-in absence', points: 1, occurrenceType: 'absence', categoryId: 'absence' },
+  early_approved: { id: 'early_approved', label: 'Left early - manager approved (0)', points: 0, occurrenceType: 'excused', categoryId: 'early_departure' },
+  early_departure_notice: { id: 'early_departure_notice', label: 'Left early - manager approved (0)', points: 0, occurrenceType: 'excused', categoryId: 'early_departure' },
 };
 
 // Flat map: subtypeId → { points, label, categoryId, category }
@@ -912,7 +913,7 @@ function PointValuesBox() {
     { text: 'Absence: not pre-approved, more than 2 hours late, or missed 2+ hours of the shift.', wrap: true },
     { text: 'Ladder: 1 Coaching · 2 Verbal Warning · 3 Written Warning · 4 Final Warning · 5 Discharge.', wrap: true },
     { text: 'No call, no show: at least 3 / 4 / 5 on the 1st / 2nd / 3rd in the active period.', wrap: true },
-    { text: 'Leaving early without approval or walking out: at least 4 (Final Warning).', wrap: true },
+    { text: 'Left early - manager approved: 0 points. Leaving without approval or walking out: at least 4 (Final Warning).', wrap: true },
     { text: 'Absences, tardies, and NCNS share one count. After a floor, each later occurrence moves standing to the next level, capped at 5.', wrap: true },
     { text: PROTECTED_ZERO_POINT_LINE, wrap: true },
     { text: EXCUSED_NO_LOG_NOTE, wrap: true },

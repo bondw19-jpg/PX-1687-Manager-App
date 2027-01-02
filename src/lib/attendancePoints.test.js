@@ -62,10 +62,30 @@ describe('stored points are ignored; classification drives occurrence points', (
   });
 });
 
-describe('legacy ambiguous defaults', () => {
-  it('treats early departure with notice as +1 absence until Bond decides otherwise', () => {
-    expect(classifyCallIn({ subtypeId: 'early_partial', points: 1 }).kind).toBe(OCCURRENCE.ABSENCE);
-    expect(getCallInPoints({ subtypeId: 'early_partial' })).toBe(1);
+describe('legacy mapping after Bond decisions', () => {
+  it('treats manager-approved early departure with notice as 0, including legacy ids', () => {
+    expect(classifyCallIn({ subtypeId: 'early_partial', points: 1 }).kind).toBe(OCCURRENCE.EXCUSED);
+    expect(getCallInPoints({ subtypeId: 'early_partial', points: 1 })).toBe(0);
+    expect(getCallInPoints({ subtypeId: 'early_departure_notice' })).toBe(0);
+    expect(getCallInPoints({ subtypeId: 'early_approved' })).toBe(0);
+    expect(classifyCallIn({ subtypeId: 'early_partial', occurrenceType: 'absence', points: 1 }).countsAsOccurrence).toBe(false);
+    expect(getCallInDisplayLabel({ subtypeId: 'early_partial' })).toBe('Left early - manager approved (0)');
+  });
+
+  it('does not let a manager-approved early departure change standing', () => {
+    const asOf = '2026-12-31';
+    const callIns = [
+      rec('a1', daysAgo(4, asOf), { subtypeId: 'tardy' }),
+      rec('a1', daysAgo(1, asOf), { subtypeId: 'early_partial', categoryId: 'early_departure', points: 1 }),
+    ];
+    expect(getEffectivePoints(callIns, 'a1', asOf)).toBe(1);
+  });
+
+  it('keeps walk-out without approval on the floor of 4', () => {
+    expect(classifyCallIn({ subtypeId: 'early_walkout' }).kind).toBe(OCCURRENCE.WALKOFF);
+    expect(getEffectivePoints([
+      rec('a1', '2026-12-30', { subtypeId: 'early_walkout', categoryId: 'early_departure' }),
+    ], 'a1', '2026-12-31')).toBe(4);
   });
 
   it('keeps emergency, bereavement, and illness policy at 0', () => {
