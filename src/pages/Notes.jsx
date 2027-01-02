@@ -1,13 +1,13 @@
-import React, { useState, useRef, useCallback } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   Plus, X, Search, Pin, PinOff, Pencil, Trash2, StickyNote,
-  Image, FileText, Paperclip, ZoomIn, ZoomOut, Download,
-  RotateCcw, ChevronLeft, ChevronRight, Eye, File,
+  Image, FileText, Paperclip, ZoomIn, Eye, File,
   Upload, FileImage, FileType, FileBadge, RefreshCw, User, Printer
 } from 'lucide-react';
 import { format } from 'date-fns';
 import Header from '../components/Header';
 import DesktopPageHeader from '../components/DesktopPageHeader';
+import NotePhotoViewer from '../components/NotePhotoViewer';
 import { useAppStore } from '../store/appStore';
 import { openPrintWindow, statsRowHtml, badgeHtml } from '../lib/printReport';
 import { toast, confirmDialog } from '../lib/uiDialog';
@@ -51,215 +51,6 @@ function readFileAsDataURL(file) {
     reader.onerror = reject;
     reader.readAsDataURL(file);
   });
-}
-
-// ─── Lightbox / Zoom Viewer ──────────────────────────────────────────────────
-function LightboxViewer({ attachments, startIndex = 0, onClose }) {
-  const [idx, setIdx] = useState(startIndex);
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const dragging = useRef(false);
-  const lastPos = useRef({ x: 0, y: 0 });
-
-  const current = attachments[idx];
-  const isImage = current?.type?.startsWith('image/');
-  const total = attachments.length;
-
-  const prev = () => { setIdx(i => (i - 1 + total) % total); resetZoom(); };
-  const next = () => { setIdx(i => (i + 1) % total); resetZoom(); };
-  const resetZoom = () => { setZoom(1); setPan({ x: 0, y: 0 }); };
-  const zoomIn  = () => setZoom(z => Math.min(z + 0.25, 5));
-  const zoomOut = () => setZoom(z => Math.max(z - 0.25, 0.5));
-
-  // Keyboard nav
-  React.useEffect(() => {
-    const handler = e => {
-      if (e.key === 'Escape') onClose();
-      if (e.key === 'ArrowLeft') prev();
-      if (e.key === 'ArrowRight') next();
-      if (e.key === '+' || e.key === '=') zoomIn();
-      if (e.key === '-') zoomOut();
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  });
-
-  // Mouse drag for pan
-  const onMouseDown = e => {
-    if (zoom <= 1) return;
-    dragging.current = true;
-    lastPos.current = { x: e.clientX, y: e.clientY };
-  };
-  const onMouseMove = e => {
-    if (!dragging.current) return;
-    setPan(p => ({ x: p.x + e.clientX - lastPos.current.x, y: p.y + e.clientY - lastPos.current.y }));
-    lastPos.current = { x: e.clientX, y: e.clientY };
-  };
-  const onMouseUp = () => { dragging.current = false; };
-
-  // Touch pinch / pan
-  const touches = useRef([]);
-  const lastDist = useRef(null);
-  const onTouchStart = e => { touches.current = Array.from(e.touches); };
-  const onTouchMove = e => {
-    if (e.touches.length === 2) {
-      const a = e.touches[0]; const b = e.touches[1];
-      const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-      if (lastDist.current !== null) {
-        const delta = dist - lastDist.current;
-        setZoom(z => Math.min(Math.max(z + delta * 0.01, 0.5), 5));
-      }
-      lastDist.current = dist;
-    } else if (e.touches.length === 1 && zoom > 1) {
-      const t = e.touches[0];
-      const prev2 = touches.current[0];
-      if (prev2) setPan(p => ({ x: p.x + t.clientX - prev2.clientX, y: p.y + t.clientY - prev2.clientY }));
-      touches.current = [t];
-    }
-  };
-  const onTouchEnd = () => { lastDist.current = null; };
-
-  // Use storageUrl (permanent, survives reload) with dataUrl as session-only fallback
-  const currentSrc = current?.storageUrl || current?.dataUrl || null;
-
-  const handleDownload = () => {
-    if (!currentSrc) return;
-    const a = document.createElement('a');
-    a.href = currentSrc;
-    a.download = current.name || 'attachment';
-    a.click();
-  };
-
-  return (
-    <div
-      className="fixed inset-0 bg-black/95 z-[100] flex flex-col select-none"
-      onClick={e => e.target === e.currentTarget && onClose()}
-    >
-      {/* Top bar */}
-      <div className="flex items-center justify-between px-4 py-3 bg-black/60 flex-shrink-0">
-        <div className="flex items-center gap-3">
-          <button onClick={onClose} className="text-white/80 hover:text-white p-1.5 rounded-lg hover:bg-white/10">
-            <X size={22} />
-          </button>
-          <div className="text-white">
-            <div className="font-semibold text-sm truncate max-w-[200px] md:max-w-none">{current?.name}</div>
-            {total > 1 && <div className="text-xs text-white/50">{idx + 1} / {total}</div>}
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {isImage && (
-            <>
-              <button onClick={zoomOut} disabled={zoom <= 0.5}
-                className="text-white/80 hover:text-white p-2 rounded-lg hover:bg-white/10 disabled:opacity-30 flex items-center gap-1 text-xs">
-                <ZoomOut size={18} />
-                <span className="hidden sm:inline">Out</span>
-              </button>
-              <span className="text-white/60 text-xs font-mono w-10 text-center">{Math.round(zoom * 100)}%</span>
-              <button onClick={zoomIn} disabled={zoom >= 5}
-                className="text-white/80 hover:text-white p-2 rounded-lg hover:bg-white/10 disabled:opacity-30 flex items-center gap-1 text-xs">
-                <ZoomIn size={18} />
-                <span className="hidden sm:inline">In</span>
-              </button>
-              <button onClick={resetZoom} className="text-white/80 hover:text-white p-2 rounded-lg hover:bg-white/10">
-                <RotateCcw size={16} />
-              </button>
-            </>
-          )}
-          <button onClick={handleDownload} className="text-white/80 hover:text-white p-2 rounded-lg hover:bg-white/10">
-            <Download size={18} />
-          </button>
-        </div>
-      </div>
-
-      {/* Main viewer */}
-      <div
-        className="flex-1 flex items-center justify-center overflow-hidden relative"
-        onMouseDown={onMouseDown} onMouseMove={onMouseMove} onMouseUp={onMouseUp} onMouseLeave={onMouseUp}
-        onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}
-        style={{ cursor: zoom > 1 ? 'grab' : 'default' }}
-      >
-        {isImage && currentSrc ? (
-          <img
-            src={currentSrc}
-            alt={current.name}
-            draggable={false}
-            style={{
-              transform: `scale(${zoom}) translate(${pan.x / zoom}px, ${pan.y / zoom}px)`,
-              transition: dragging.current ? 'none' : 'transform 0.15s ease',
-              maxWidth: '100%', maxHeight: '100%',
-              objectFit: 'contain',
-              userSelect: 'none',
-            }}
-          />
-        ) : (
-          <div className="flex flex-col items-center gap-4 text-white p-8">
-            <div className="w-24 h-24 bg-white/10 rounded-2xl flex items-center justify-center">
-              {isImage ? <Image size={40} className="text-white/40" /> : fileIcon(current?.type)}
-            </div>
-            <div className="text-center">
-              <p className="font-semibold text-lg">{current?.name}</p>
-              <p className="text-white/50 text-sm mt-1">{current?.size ? (current.size / 1024).toFixed(1) + ' KB' : ''}</p>
-              <p className="text-white/40 text-xs mt-2">
-                {isImage && !currentSrc
-                  ? 'Image preview not available — reopen to reload from cloud'
-                  : 'Preview not available for this file type'}
-              </p>
-            </div>
-            {currentSrc && (
-              <button
-                onClick={handleDownload}
-                className="flex items-center gap-2 bg-primary text-white px-5 py-2.5 rounded-xl font-semibold text-sm mt-2"
-              >
-                <Download size={16} /> Download File
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* Side navigation arrows */}
-        {total > 1 && (
-          <>
-            <button
-              onClick={prev}
-              className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center bg-black/50 text-white rounded-full hover:bg-black/70 transition-all"
-            >
-              <ChevronLeft size={22} />
-            </button>
-            <button
-              onClick={next}
-              className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center bg-black/50 text-white rounded-full hover:bg-black/70 transition-all"
-            >
-              <ChevronRight size={22} />
-            </button>
-          </>
-        )}
-      </div>
-
-      {/* Thumbnail strip */}
-      {total > 1 && (
-        <div className="flex items-center gap-2 p-3 bg-black/60 overflow-x-auto flex-shrink-0">
-          {attachments.map((att, i) => (
-            <button
-              key={i}
-              onClick={() => { setIdx(i); resetZoom(); }}
-              className={`flex-shrink-0 w-14 h-14 rounded-lg overflow-hidden border-2 transition-all ${
-                i === idx ? 'border-primary' : 'border-transparent opacity-50 hover:opacity-80'
-              }`}
-            >
-              {att.type?.startsWith('image/') && (att.storageUrl || att.dataUrl) ? (
-                <img src={att.storageUrl || att.dataUrl} alt={att.name} className="w-full h-full object-cover" />
-              ) : (
-                <div className="w-full h-full bg-white/10 flex items-center justify-center">
-                  {fileIcon(att.type)}
-                </div>
-              )}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
 }
 
 // ─── Attachment Uploader ─────────────────────────────────────────────────────
@@ -342,7 +133,7 @@ function AttachmentUploader({ attachments, onChange }) {
           {attachments.map((att, i) => (
             <div key={att.id || i} className="flex items-center gap-3 bg-white border border-gray-100 rounded-xl px-3 py-2 shadow-sm">
               {att.type?.startsWith('image/') ? (
-                <img src={att.storageUrl || att.dataUrl} alt={att.name} className="w-10 h-10 rounded-lg object-cover flex-shrink-0" />
+                <img src={att.storageUrl || att.dataUrl} alt={att.name} loading="lazy" decoding="async" className="w-10 h-10 rounded-lg object-cover flex-shrink-0" />
               ) : (
                 <div className="w-10 h-10 bg-gray-50 rounded-lg flex items-center justify-center flex-shrink-0">
                   {fileIcon(att.type)}
@@ -483,7 +274,7 @@ function AttachmentRow({ attachments, onOpenLightbox }) {
             >
               {imgSrc ? (
                 <>
-                  <img src={imgSrc} alt={img.name} className="w-full h-full object-cover" />
+                  <img src={imgSrc} alt={img.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                   <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-all flex items-center justify-center">
                     <ZoomIn size={20} className="text-white opacity-0 group-hover:opacity-100 transition-all" />
                   </div>
@@ -869,7 +660,7 @@ export default function Notes() {
 
       {/* Lightbox */}
       {lightbox && (
-        <LightboxViewer
+        <NotePhotoViewer
           attachments={lightbox.attachments}
           startIndex={lightbox.index}
           onClose={() => setLightbox(null)}
